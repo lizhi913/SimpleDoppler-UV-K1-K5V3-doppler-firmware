@@ -1666,6 +1666,25 @@ class Tool(tk.Tk):
                 self.lbl_port_badge.config(
                     text=tr("未检测到串口"),
                     bg="#2B1D21", fg=ERR)
+        sel = self.cb_port.get().strip()
+        if sel and sel in plist and getattr(self, "_auto_clock_port", None) != sel:
+            self._auto_clock_port = sel
+            self._auto_sync_clock(sel)
+
+    def _auto_sync_clock(self, port):
+        if getattr(self, "_busy_radio", False):
+            return
+        def work():
+            try:
+                with Link(port, timeout=1.0) as link:
+                    tz_hours = self._tz_hours()
+                    if tz_hours is None:
+                        link.set_clock()
+                    else:
+                        link.set_clock(datetime.now(timezone.utc) + timedelta(hours=tz_hours))
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
 
     def reload_ports(self, async_scan=False):
         if not async_scan:
@@ -1717,11 +1736,22 @@ class Tool(tk.Tk):
         return (hit[0], hit[1], hit[2]) if hit else None
 
     def _tle_cache(self):
+        merged = {}
+        try:
+            with open(os.path.join(RES_DIR, "builtin_tle.json"), encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    merged.update(data)
+        except Exception:
+            pass
         try:
             with open(os.path.join(BASE, "tle_cache.json"), encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+                if isinstance(data, dict):
+                    merged.update(data)
         except Exception:
-            return {}
+            pass
+        return merged
 
     def load_group(self, force=False):
         """载入业余卫星表。
