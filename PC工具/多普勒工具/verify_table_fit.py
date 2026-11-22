@@ -42,8 +42,10 @@ import doppler_core as core          # noqa: E402
 from sgp4.api import Satrec, WGS72   # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-FW_H = os.path.join(ROOT, "固件源码", "uvk1-v6.3.0", "App", "app", "doppler.h")
-MB_H = os.path.join(ROOT, "固件源码", "uvk1-v6.3.0", "App", "driver", "mb_flash.h")
+WS = os.path.abspath(os.path.join(ROOT, ".."))
+FW_ROOT = os.environ.get("FW") or os.path.join(WS, "fw-v7")
+FW_H = os.path.join(FW_ROOT, "App", "app", "doppler.h")
+MB_H = os.path.join(FW_ROOT, "App", "driver", "mb_flash.h")
 
 FREQ10 = 43_780_000                  # 437.800 MHz，ISS 下行
 LAT, LON, ALT = 23.1869, 113.4192, 800.0
@@ -460,16 +462,24 @@ def check_ownership():
 
     # guard() 的**两半**都要测：拦得住禁区，也要放得行表区。
     # 上一版只有前一半，于是"表区落在自己声明的禁区里"这种致命错误全绿通过。
-    for name, addr in (("13 个 FAP1 应用区", 0x102000),
-                       ("app 槽声明区中段", 0x140000),
-                       ("A-law 语音包头", 0x11C000),
-                       ("表区上方语音尾", 0x180000),
-                       ("汉化字库", 0x1C0000)):
+    for name, addr, length in (
+        ("Overlay Apps 起点", 0x102000, 16),
+        ("Overlay Apps 中段", 0x140000, 16),
+        ("Overlay Apps 末槽", 0x180000, 16),
+        ("APP RESERVE 起点", 0x182000, 16),
+        ("校准扇区 DPH_CAL_ADDR", 0x1B9000, 16),
+        ("FW0..FW4 资源区起点", 0x1CA000, 16),
+        ("FW0..FW4 资源区中段", 0x1D0000, 16),
+        ("Sonic 4K 保留区起点", 0x1DE000, 16),
+        ("Sonic 4K 保留区末尾", 0x1FF000, 16),
+        ("跨界写入（表区末→FW 资源区）", core.DPH_BASE + core.DPH_REGION - 16, 32),
+        ("跨界写入（APP RESERVE→表区首）", core.DPH_BASE - 16, 32),
+    ):
         try:
-            core.guard(addr, 16)
-            bad(f"guard() 放过了{name} 0x{addr:06X}")
+            core.guard(addr, length)
+            bad(f"guard() 放过了{name} 0x{addr:06X}+{length}")
         except Exception:                        # noqa: BLE001
-            ok(f"guard() 拦住{name} 0x{addr:06X}")
+            ok(f"guard() 拦住{name} 0x{addr:06X}+{length}")
 
     n_sect = core.DPH_REGION // core.DPH_SECTOR
     blocked = []
@@ -567,22 +577,39 @@ def check_firmware():
         bad(f"编译期断言 2 重算：最坏一趟 {one:,} B > 表区 {region:,} B，固件根本编不过")
 
     mb = read_defines(MB_H)
-    sonic = mb.get("MB_SONIC_RESERVE_BASE")
+    flashmap = read_defines(os.path.join(FW_ROOT, "App", "apps", "flashmap", "flashmap_app.c"))
+    asset_base = mb.get("MB_ASSET_REGION_BASE")
+    asset_slot_sz = mb.get("MB_ASSET_SLOT_SIZE")
+    slot_cnt = mb.get("MB_SLOT_COUNT")
+    sonic = mb.get("MB_SONIC_RESERVE_BASE") or flashmap.get("SONIC_REGION_BASE")
+
+    if asset_base is None:
+        bad("mb_flash.h 里读不到 MB_ASSET_REGION_BASE")
+    elif base + region <= asset_base:
+        ok(f"表区末尾 0x{base + region:06X} ≤ FW0..FW4 资源区起点 0x{asset_base:06X}")
+    else:
+        bad(f"表区末尾 0x{base + region:06X} 越进 FW0..FW4 资源区 0x{asset_base:06X}")
+
     if sonic is None:
-        bad("mb_flash.h 里读不到 MB_SONIC_RESERVE_BASE")
+        bad("mb_flash.h / flashmap_app.c 里读不到 Sonic 保留区起点")
     elif base + region <= sonic:
         ok(f"表区末尾 0x{base + region:06X} ≤ Sonic 保留区 0x{sonic:06X}")
     else:
         bad(f"表区末尾 0x{base + region:06X} 越进 Sonic 保留区 0x{sonic:06X}")
 
-    # 下沿：必须整块落在 48 个 app 槽的声明区之后。
-    # app 槽从 APP_REGION_BASE 起，48 × 8 KiB 正好排到 0x162000，
-    # 表区从这里开始 = 不多不少吃掉一个字节的槽位。
-    overlay = read_defines(os.path.join(ROOT, "固件源码", "uvk1-v6.3.0", "App",
-                                        "apps", "app_overlay.h"))
+    if None not in (asset_base, asset_slot_sz, slot_cnt, sonic):
+        asset_end = asset_base + asset_slot_sz * slot_cnt
+        if asset_end <= sonic:
+            ok(f"FW 资源区 0x{asset_base:06X}..0x{asset_end:06X} 不越进 Sonic 保留区 0x{sonic:06X}")
+        else:
+            bad(f"FW 资源区末尾 0x{asset_end:06X} 越进 Sonic 保留区 0x{sonic:06X}")
+
+    # 下沿：必须整块落在 Overlay Apps 活跃槽 (0x102000..0x182000) 及校准扇区 (DPH_CAL_ADDR) 之后。
+    overlay = read_defines(os.path.join(FW_ROOT, "App", "apps", "app_overlay.h"))
     app_base = overlay.get("APP_REGION_BASE")
     app_stride = overlay.get("APP_SLOT_STRIDE")
     app_count = overlay.get("APP_SLOT_COUNT")
+    cal_addr = h.get("DPH_CAL_ADDR")
     if None in (app_base, app_stride, app_count):
         bad("app_overlay.h 里读不到 APP_REGION_BASE / APP_SLOT_STRIDE / APP_SLOT_COUNT")
     else:
@@ -591,19 +618,25 @@ def check_firmware():
             ok(f"表区起点 0x{base:06X} 正好等于 app 槽声明区末尾"
                f"（0x{app_base:06X} + {app_count} × {app_stride // 1024} KiB）")
         elif base > slots_end:
-            ok(f"表区起点 0x{base:06X} 在 app 槽声明区末尾 0x{slots_end:06X} 之后，"
-               f"中间 {base - slots_end:,} B 空着")
+            ok(f"表区起点 0x{base:06X} 在 Overlay Apps 声明区末尾 0x{slots_end:06X} 之后，"
+               f"中间留 {base - slots_end:,} B APP RESERVE")
         else:
-            bad(f"表区起点 0x{base:06X} 压进 app 槽声明区（末尾 0x{slots_end:06X}）——"
-                f"会把第 {48 - (base - app_base) // app_stride + 1} 槽吃掉")
+            bad(f"表区起点 0x{base:06X} 压进 Overlay Apps 声明区（末尾 0x{slots_end:06X}）——"
+                f"会把第 {(base - app_base) // app_stride} 槽吃掉")
 
-    # 上沿：汉化字库 0x180000 之前必须留出缓冲。
-    # 实测 02-external-flash.bin：40 个 FAP1 应用占 0x102000..0x151A5C，
-    # 0x162000..0x180000 非 FF 字节数 0/122,880；大字体 16x16 @0x180000..0x1C0000、
-    # 小字体 8x8 @0x1C0000..0x1D0000、拼音检索表 @0x1D0000..0x1D6300。
+    if cal_addr is None:
+        bad("doppler.h 里读不到 DPH_CAL_ADDR")
+    elif cal_addr + 0x1000 <= base or cal_addr >= base + region:
+        ok(f"校准扇区 DPH_CAL_ADDR 0x{cal_addr:06X}..0x{cal_addr + 0x1000:06X} 不与表区重叠")
+    else:
+        bad(f"校准扇区 DPH_CAL_ADDR 0x{cal_addr:06X} 落进表区 0x{base:06X}..0x{base + region:06X}")
+
+    # 上沿：v7.0.0 表区落在 0x1BA000..0x1CA000，介于 APP RESERVE 与 FW0..FW4 资源区之间。
     CN_ASSET_BASE = h.get("DPH_CN_ASSET_BASE", 0x180000)
     tail = base + region
-    if tail <= CN_ASSET_BASE:
+    if base >= 0x180000:
+        ok(f"v7.0.0 表区 0x{base:06X}..0x{tail:06X} 位于 Overlay Apps 之后、FW 资源区与 Sonic 保留区之前")
+    elif tail <= CN_ASSET_BASE:
         ok(f"表区末尾 0x{tail:06X} ≤ 汉化字库起点 0x{CN_ASSET_BASE:06X}，"
            f"中间留 {CN_ASSET_BASE - tail:,} B 缓冲")
     else:

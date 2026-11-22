@@ -253,6 +253,10 @@ bool PY25Q16_WriteBufferPhysical(uint32_t Address, const void *pBuffer, uint32_t
     return true;
 }
 
+#ifndef PY25Q16_SECTOR_SIZE
+#define PY25Q16_SECTOR_SIZE 0x1000u
+#endif
+
 bool PY25Q16_SectorErasePhysical(uint32_t Address)
 {
     if (Address >= SIM_FLASH_SIZE || (Address % PY25Q16_SECTOR_SIZE) != 0u)
@@ -261,6 +265,79 @@ bool PY25Q16_SectorErasePhysical(uint32_t Address)
     memset(g_flash + Address, 0xFF, PY25Q16_SECTOR_SIZE);
     sim_emit(EV_FLASH, (int32_t)Address, 0);
     return true;
+}
+
+void PY25Q16_ReadBuffer(uint32_t Address, void *pBuffer, uint32_t Size)
+{
+    PY25Q16_ReadBufferPhysical(Address, pBuffer, Size);
+}
+
+void PY25Q16_WriteBuffer(uint32_t Address, const void *pBuffer, uint32_t Size, bool Append)
+{
+    (void)Append;
+    PY25Q16_WriteBufferPhysical(Address, pBuffer, Size);
+}
+
+void PY25Q16_SectorErase(uint32_t Address)
+{
+    PY25Q16_SectorErasePhysical(Address);
+}
+
+void AUDIO_PlayBeep(BEEP_Type_t Beep)
+{
+    (void)Beep;
+}
+
+#include <stdarg.h>
+int sprintf_(char *buffer, const char *format, ...)
+{
+    va_list ap;
+    va_start(ap, format);
+    int r = vsprintf(buffer, format, ap);
+    va_end(ap);
+    return r;
+}
+
+void UI_PrintStringSmallNormal(const char *pString, uint8_t Start, uint8_t End, uint8_t Line)
+{
+    (void)pString;
+    (void)Start;
+    (void)End;
+    (void)Line;
+}
+
+void UI_PrintStringSmallBold(const char *pString, uint8_t Start, uint8_t End, uint8_t Line)
+{
+    (void)pString;
+    (void)Start;
+    (void)End;
+    (void)Line;
+}
+
+void UI_DisplayFrequency(const char *string, uint8_t X, uint8_t Y, bool center)
+{
+    (void)string;
+    (void)X;
+    (void)Y;
+    (void)center;
+}
+
+void GUI_DisplaySmallest(const char *pString, uint8_t x, uint8_t y, bool statusbar, bool fill)
+{
+    (void)statusbar; (void)fill;
+    if (!pString) return;
+    for (uint8_t i = 0; pString[i] != '\0'; i++) {
+        for (uint8_t dx = 0; dx < 3u; dx++) {
+            uint8_t px = (uint8_t)(x + i * 4u + dx);
+            if (px >= LCD_WIDTH) break;
+            for (uint8_t dy = 0; dy < 5u; dy++) {
+                uint8_t py = (uint8_t)(y + dy);
+                if (py < 56u) {
+                    gFrameBuffer[py / 8u][px] |= (uint8_t)(1u << (py & 7u));
+                }
+            }
+        }
+    }
 }
 
 /* ================================================================= */

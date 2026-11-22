@@ -26,7 +26,7 @@ PHASE = {0: "OFF", 1: "READY", 2: "RUN", 3: "DONE", 4: "EMPTY", 5: "EXT(第二�
 
 # 表区起点（和 doppler_core.TABLE_START 一致）。本脚本故意不 import
 # doppler_core，避免把 numpy/sgp4 拖进来，所以这里单独写一份。
-TABLE_START = 0x00162000   # = doppler_core.DPH_BASE
+TABLE_START = 0x001BA000   # = doppler_core.DPH_BASE
 
 
 def xor(data: bytes) -> bytes:

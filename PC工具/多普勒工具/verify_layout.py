@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import struct
 import sys
@@ -23,8 +24,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent                       # 多普勒/
-FW = ROOT / "固件源码" / "uvk1-v6.3.0" / "App" / "app"
 WS = ROOT.parent                                   # <workspace>/（doppler-ng 与 多普勒 平级）
+FW_ROOT = Path(os.environ["FW"]) if os.environ.get("FW") else (WS / "fw-v7")
+FW = FW_ROOT / "App" / "app"
 KT = WS / "doppler-ng" / "app" / "src" / "main" / "java" / "com" / "f4hwn" / "doppler2"
 
 F_DOP_H = FW / "doppler.h"
@@ -204,6 +206,10 @@ def main() -> int:
                              "DPH_DUR_S_MAX", "DPH_MAGIC"])
     mb_h = read(F_MB_H)
     sonic = c_defines(mb_h, ["MB_SONIC_RESERVE_BASE"]).get("MB_SONIC_RESERVE_BASE")
+    if sonic is None:
+        f_flashmap = FW.parent / "apps" / "flashmap" / "flashmap_app.c"
+        if f_flashmap.exists():
+            sonic = c_defines(read(f_flashmap), ["SONIC_REGION_BASE"]).get("SONIC_REGION_BASE")
     for label, typedef, py_fmt, kt_key in (
         ("表头", "dph_header_t", "<4sBBHII", "HDR"),
         ("条目", "dph_entry_t", "<16sIIIHHHHHBB", "ENTRY"),
@@ -629,8 +635,8 @@ def main() -> int:
     #   UI_DisplayDoppler 里"该相位画第几页"的映射），两个解析任一失配就判红。
     prog = (dop_c.split("static void DPH_Progress", 1)[1].split("\n}\n", 1)[0]
             if "static void DPH_Progress" in dop_c else "")
-    bar_ph = sorted(set(re.findall(r"phase [!=]= (DPH_[A-Z]+)", prog)))
-    page_of = dict(re.findall(r"case (DPH_[A-Z]+):\s*DPH_DrawPage\((\d+)\)", dop_c))
+    bar_ph = sorted(set(re.findall(r"phase [!=]= (DPH_[A-Z_]+)", prog)))
+    page_of = dict(re.findall(r"case (DPH_[A-Z_]+):\s*DPH_DrawPage\((\d+)\)", dop_c))
     bars = sorted({p for p, f, _a, _x, _y, _t in fw_full if f == 4})
     ph_names = "、".join(p.replace("DPH_", "") for p in bar_ph)
     if not bar_ph:

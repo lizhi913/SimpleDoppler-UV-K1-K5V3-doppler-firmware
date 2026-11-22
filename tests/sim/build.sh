@@ -10,7 +10,7 @@ set -euo pipefail
 
 SIM="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"     # .../多普勒/tests/sim
 ROOT="$(cd "$SIM/../.." && pwd)"                        # .../多普勒
-FW="$ROOT/固件源码/uvk1-v6.3.0"
+FW="${FW:-$ROOT/固件源码/uvk1-v6.3.0}"
 APP="$FW/App"
 OUT="${SIM_OUT:-$SIM/out}"
 SCEN="${1:-m0}"
@@ -39,14 +39,18 @@ fi
 [ -x "$ZIG" ] || { echo "找不到 zig：$ZIG" >&2; exit 1; }
 
 # ---- 与真机完全同一组 -D（.defs_full.txt 就是 .gfw.py 用的那份） ----
-DEFS=$(sed 's/^/-D/' "$FW/.defs_full.txt" | tr '\n' ' ')
+DEFS_FILE="$FW/.defs_full.txt"
+[ -f "$DEFS_FILE" ] || DEFS_FILE="$ROOT/固件源码/uvk1-v6.3.0/.defs_full.txt"
+DEFS=$(sed 's/^/-D/' "$DEFS_FILE" | tr '\n' ' ')
 
 CFLAGS=(-std=gnu11 -O1 -g -Wall -Wno-unused-parameter -Wno-date-time
         $DEFS
         -include fw_build_defs.h
         -I "$SIM/include"     # 抢在上游前面：driver/gpio.h、scheduler.h、apps/app_overlay.h、audio.h
         -I "$APP"
-        -I "$FW")
+        -I "$FW"
+        -I "$ROOT/固件源码/uvk1-v6.3.0/App"
+        -I "$ROOT/固件源码/uvk1-v6.3.0")
 
 echo "== CFLAGS: ${CFLAGS[*]}" | cut -c1-200
 

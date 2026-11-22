@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """生成仿真用的 v5 过境表（不是真机 dump，是自造的合成表）。
 
-版式依据 固件源码/uvk1-v6.3.0/App/app/doppler.h:221-246 与 doppler.c:1246 的校验：
-  DPH_BASE_ADDR=0x162000、DPH_SAMPLE_OFF=0x1000 → 头里的 data_off 必须是 0x163000。
+版式依据 fw-v7/App/app/doppler.h 与 doppler.c 的校验：
+  DPH_BASE_ADDR=0x1BA000、DPH_SAMPLE_OFF=0x1000 → 头里的 data_off 必须是 0x1BB000。
 真机备份 table_backup.bin 是旧的 0x165000 版式，现固件会判 BAD LAYOUT(5) 拒收，
 所以这里自己造一份合规表。
 
-输出：data/table_sim.bin —— 64 KiB，正好覆盖 0x162000..0x172000，
+输出：data/table_sim.bin —— 64 KiB，正好覆盖 0x1BA000..0x1CA000，
 仿真里把它当作外部 SPI flash 的表区镜像。
 """
 import os
 import struct
 
-BASE = 0x162000          # DPH_BASE_ADDR
+BASE = 0x1BA000          # DPH_BASE_ADDR
 SOFF = 0x1000            # DPH_SAMPLE_OFF
-TBL = BASE + SOFF        # 0x163000，样本区起点（头里的 data_off）
+TBL = BASE + SOFF        # 0x1BB000，样本区起点（头里的 data_off）
 
 flash = bytearray(b'\xff' * 0x10000)
 

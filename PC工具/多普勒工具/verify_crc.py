@@ -22,17 +22,19 @@ BK4819 抢总线，掉的恰好是这条方向。
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-FW_UART = ROOT / "固件源码" / "uvk1-v6.3.0" / "App" / "app" / "uart.c"
-FW_CRC_C = ROOT / "固件源码" / "uvk1-v6.3.0" / "App" / "driver" / "crc.c"
+WS = ROOT.parent
+FW_ROOT = Path(os.environ["FW"]) if os.environ.get("FW") else (WS / "fw-v7")
+FW_UART = FW_ROOT / "App" / "app" / "uart.c"
+FW_CRC_C = FW_ROOT / "App" / "driver" / "crc.c"
 # App 已整体搬到 <workspace>/doppler-ng/（包名 com.f4hwn.doppler2），
 # 旧路径 多普勒/安卓App/ 从来没进过库。CRC 现在住在 protocol/RadioProto.kt。
-WS = ROOT.parent
 KT_LINK = WS / "doppler-ng" / "app" / "src" / "main" / "java" / "com" / "f4hwn" / "doppler2" / "protocol" / "RadioProto.kt"
 
 sys.path.insert(0, str(HERE))

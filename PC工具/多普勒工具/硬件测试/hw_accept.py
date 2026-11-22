@@ -17,7 +17,7 @@ PUSH = 14580000
 # 这里必须跟 `DOPPLER_Proto()`（doppler.c）同一个数 —— 上一版写死 6，proto 升 7
 # 之后 T0 一直红，而红的原因和固件没关系。
 PROTO_EXPECT = 7
-DPH_BASE = 0x00162000          # DPH_BASE_ADDR，读表用
+DPH_BASE = 0x001BA000          # DPH_BASE_ADDR，读表用
 res = []
 
 

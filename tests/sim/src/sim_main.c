@@ -89,7 +89,7 @@ typedef struct
 
 static void flash_entry(int idx, sim_entry_t *e)
 {
-    memcpy(e, sim_flash_const() + 0x162010 + (uint32_t)idx * 40u, sizeof(*e));
+    memcpy(e, sim_flash_const() + DPH_BASE_ADDR + DPH_HDR_SIZE + (uint32_t)idx * 40u, sizeof(*e));
 }
 
 /* 表里的第 k 个样点偏移（Hz）。与 doppler.c:DPH_Sample 同一口径：
@@ -299,7 +299,7 @@ static const sim_entry_t *prepare(const char *table, uint8_t power)
 
     sim_radio_init(14580000u, 14599000u, power);
 
-    if (table == NULL || !sim_flash_load(table, 0x00162000u, 0x00010000u))
+    if (table == NULL || !sim_flash_load(table, DPH_BASE_ADDR, 0x00010000u))
     {
         printf("# 没有表镜像，用 s1/s2/s3 之前必须给一个（tests/sim/data/table_sim.bin）\n");
         return NULL;
@@ -320,7 +320,7 @@ static void scenario_m0(const char *table)
 
     sim_radio_init(14580000u, 14599000u, OUTPUT_POWER_LOW1);
 
-    if (table != NULL && sim_flash_load(table, 0x00162000u, 0x00010000u))
+    if (table != NULL && sim_flash_load(table, DPH_BASE_ADDR, 0x00010000u))
         sim_note("已装入表镜像 %s", table);
     else
         sim_note("表区为空（全 0xFF），预期 phase = DPH_EMPTY");
@@ -1035,6 +1035,7 @@ static void scenario_s7(const char *table)
      * （最坏 "BW 25k" 6 字符 24 px → 64..87）。两格都在 y=39，行高 6 → 39..44。
      * 左边 $H km/s 收在 38，右边 $C 从 95 起。 */
     {
+        UI_DisplayDoppler();
         uint32_t step_px = count_pixels(46, 57, 39, 44);
         uint32_t bw_px   = count_pixels(64, 87, 39, 44);
 
@@ -1171,12 +1172,12 @@ static void scenario_s8(const char *table)
  * 交接-30/31 修过一条 CAL-CRC：`sizeof(c) - sizeof(c.crc)` 把 crc 自己也当
  * 输入，写入侧 0x0109、读出侧 0xABB0，于是**每次进页** DPH_LoadCal() 都判
  * 失败、把 clk_ppm 清 0 —— 校准功能等于从来没生效过。这条只在真机上才看得
- * 出来（PC 读不到 0x1FF000），所以这里把它变成一条可复现的断言：
+ * 出来（PC 读不到 DPH_CAL_ADDR），所以这里把它变成一条可复现的断言：
  *
  *   ① 校准页走完一次完整流程（M 开始计数 → 顶 60 s → 输 00:01:01 → M），
  *      1 s 误差 = 1e6/60 = 16666 ppm，必被 DPH_PPM_MAX(±76) 钳住 —— 也就是
- *      说"能存进去的值只有 0 或 ±76"，这一点本身就是设计事实（doppler.h:116）。
- *   ② 直接读 flash 0x1FF000：magic "DPC1" / version 1 / ppm 76。
+ *      说"能存进去的值只有 0 或 ±76"，这一点本身就是设计事实（doppler.h:22）。
+ *   ② 直接读 flash DPH_CAL_ADDR (0x1B9000)：magic "DPC1" / version 1 / ppm 76。
  *   ③ 重进页面（DPH_Enter → DPH_LoadCal）：ppm 仍是 76。以前这里恒为 0。
  *   ④ 把 magic 打坏再重进：回到 0（守卫还在，不许把野数据当校准）。
  *
@@ -1232,26 +1233,26 @@ static void scenario_s9(const char *table)
     /* ② 直接看 flash：这一步是 sim 独有的能力（PC 读不到表区外） */
     flash = sim_flash_const();
     for (i = 0; i < 4u; i++)
-        if (flash[0x1FF000u + i] != (uint8_t)want[i])
+        if (flash[DPH_CAL_ADDR + i] != (uint8_t)want[i])
             magic_ok = false;
-    check(magic_ok, "0x1FF000 落盘了 magic \"DPC1\"（擦 + 写都成功，不是只在 RAM 里）");
+    check(magic_ok, "DPH_CAL_ADDR 落盘了 magic \"DPC1\"（擦 + 写都成功，不是只在 RAM 里）");
 
-    ver_field = flash[0x1FF004u];
-    /* dph_cal_t 的布局（doppler.h:258）：magic[4] @0、version @4、填充 @5..7、
+    ver_field = flash[DPH_CAL_ADDR + 4u];
+    /* dph_cal_t 的布局（doppler.h:95）：magic[4] @0、version @4、填充 @5..7、
      * ppm(int32, 小端) @8、crc(uint16) @12 —— offsetof(crc)==12 与
      * DPH_LoadCal 里的 CRC 口径一致，所以 ppm 一定在 8..11。 */
     ppm_field = (uint8_t)0;
     printf("# flash 里 version = %u，ppm = %d（@8，小端）\n",
            (unsigned)ver_field,
-           (int)(int32_t)((uint32_t)flash[0x1FF008u]
-                          | ((uint32_t)flash[0x1FF009u] << 8)
-                          | ((uint32_t)flash[0x1FF00Au] << 16)
-                          | ((uint32_t)flash[0x1FF00Bu] << 24)));
+           (int)(int32_t)((uint32_t)flash[DPH_CAL_ADDR + 8u]
+                          | ((uint32_t)flash[DPH_CAL_ADDR + 9u] << 8)
+                          | ((uint32_t)flash[DPH_CAL_ADDR + 10u] << 16)
+                          | ((uint32_t)flash[DPH_CAL_ADDR + 11u] << 24)));
     check(ver_field == 1u, "version 字段 = 1（DPH_CAL_VERSION）");
-    check((int32_t)((uint32_t)flash[0x1FF008u]
-                    | ((uint32_t)flash[0x1FF009u] << 8)
-                    | ((uint32_t)flash[0x1FF00Au] << 16)
-                    | ((uint32_t)flash[0x1FF00Bu] << 24)) == DPH_PPM_MAX,
+    check((int32_t)((uint32_t)flash[DPH_CAL_ADDR + 8u]
+                    | ((uint32_t)flash[DPH_CAL_ADDR + 9u] << 8)
+                    | ((uint32_t)flash[DPH_CAL_ADDR + 10u] << 16)
+                    | ((uint32_t)flash[DPH_CAL_ADDR + 11u] << 24)) == DPH_PPM_MAX,
           "flash 里的 ppm 字段就是生效值 +76");
 
     /* ③ 断电重读：DPH_Enter → DPH_LoadCal，正是 CAL-CRC 那条修复守的路径 */
@@ -1266,7 +1267,7 @@ static void scenario_s9(const char *table)
     /* ④ 守卫：magic 坏掉就必须当"没校过"，不能拿野数据去改晶振 */
     sim_mark("打坏 magic 再重进（守卫）");
     w = sim_flash_ptr();
-    w[0x1FF000u] = 0x00;
+    w[DPH_CAL_ADDR] = 0x00;
     DOPPLER_Start();
     sim_run_ms(50);
     printf("# magic 打坏后 clk_ppm = %d\n", (int)DPH_PpmGet());
@@ -1603,7 +1604,7 @@ static void scenario_s12(const char *table)
      * 为什么改镜像而不动 data/table_sim.bin：那张表是 s1..s11 的共同基线
      * （它们按“条目 0 = 744”写断言），在本场景的闪存副本上改字段最省事，
      * 每次 prepare 都重新 load，不会漏给下一场。 */
-    fp = (sim_entry_t *)(sim_flash_ptr() + 0x162010u);
+    fp = (sim_entry_t *)(sim_flash_ptr() + DPH_BASE_ADDR + DPH_HDR_SIZE);
     fp[0].ctcss10 = 885u;
     fp[1].ctcss10 = 670u;
     flash_entry(0, &t0);

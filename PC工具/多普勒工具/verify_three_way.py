@@ -30,11 +30,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WS = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-FW_CANDIDATES = [
-    os.path.join(WS, "多普勒", "固件源码", "uvk1-v6.3.0", "App", "app"),
-    os.path.join(WS, "_park", "固件源码", "uvk1-v6.3.0", "App", "app"),
-]
-FW = next((p for p in FW_CANDIDATES if os.path.isdir(p)), FW_CANDIDATES[0])
+FW_ROOT = os.environ.get("FW") or os.path.join(WS, "fw-v7")
+FW = os.path.join(FW_ROOT, "App", "app")
 PY_DIR = HERE
 # App 源码已迁到 <workspace>/doppler-ng（包名 com.f4hwn.doppler2，多子包），
 # 旧的 多普勒/安卓App/ 副本不存在也从未入库。
@@ -227,7 +224,7 @@ def check_commands():
 # 这七个数错一个，表就会写到错误的地址或固件按错位解析 —— 而且三端都
 # 不报错，只是"写进去了、全是错数"。所以在这里做成硬相等，不等就红。
 GEOM = [
-    ("BASE",       "DPH_BASE_ADDR",   "BASE",       0x00162000),
+    ("BASE",       "DPH_BASE_ADDR",   "BASE",       0x001BA000),
     ("REGION",     "DPH_REGION_SIZE", "REGION",     0x10000),
     ("SAMPLE_OFF", "DPH_SAMPLE_OFF",  "SAMPLE_OFF", 0x1000),
     ("PASS_MAX",   "DPH_PASS_MAX",    "PASS_MAX",   102),

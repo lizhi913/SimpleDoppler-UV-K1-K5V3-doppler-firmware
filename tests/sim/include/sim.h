@@ -70,7 +70,7 @@ void sim_idle_ms(uint32_t ms);
 
 /* ---------------- 外部 SPI flash ---------------- */
 
-#define SIM_FLASH_SIZE 0x00200000u   /* 2 MiB，够到表区 + 校准记录 0x1FF000 */
+#define SIM_FLASH_SIZE 0x00200000u   /* 2 MiB，够到表区 0x1BA000..0x1C9FFF + 校准记录 0x1B9000 */
 
 void            sim_flash_blank(void);
 bool            sim_flash_load(const char *path, uint32_t at_addr, uint32_t max_len);

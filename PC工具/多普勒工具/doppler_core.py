@@ -26,7 +26,7 @@ FLAT = 1 / 298.257223563
 OMEGA_E = 7.292115e-5       # rad/s
 MU = 398600.4418            # km^3/s^2
 
-DPH_BASE = 0x00162000
+DPH_BASE = 0x001BA000
 DPH_VERSION = 5
 DPH_HDR = 16
 DPH_ENTRY = 40
@@ -39,8 +39,9 @@ DPH_SECTOR = 0x1000
 # （app_overlay.h），上沿离汉化包 16x16 字库（0x180000）还留 56 KiB 缓冲，
 # 这一段在汉化镜像里实测全 0xFF（0/122,880 个非 FF 字节）。原厂镜像上这
 # 64 KiB 正落在 A-law 语音包中段 —— 那段语音是用户决定放弃的（密度换精度）。
-DPH_REGION = 0x10000         # 0x162000..0x172000 (64 KiB)，见下面的断言
-SONIC_RESERVE_BASE = 0x1DE000  # mb_flash.h：这以上归 Sonic 4K 互操作保留区
+DPH_REGION = 0x10000         # 0x1BA000..0x1CA000 (64 KiB)，见下面的断言
+FW_ASSET_REGION_BASE = 0x1CA000  # mb_flash.h：FW0..FW4 资源区 (5 × 16 KiB)
+SONIC_RESERVE_BASE = 0x1DE000    # flashmap_app.c / mb_flash.c：Sonic 4K 保留区
 # 一次最多写几趟。这个数是**条目区**的物理上限，不是"64 KiB 装得下几趟"：
 # 条目从 +16 起、样点从 +0x1000 起，中间 4,080 B，102 条 × 40 B + 16 B
 # 恰好填满那一扇区（16 + 102*40 = 4,096 = DPH_SAMPLE_OFF）。
@@ -82,10 +83,7 @@ assert DPH_SAMPLE_OFF % DPH_SECTOR == 0 and DPH_REGION % DPH_SECTOR == 0, (
     "表区/表头区必须是整扇区，否则擦除计划会在扇区中间切一刀")
 # 表区上沿还有一道"别人的资产"：汉化包 16x16 字库起于 0x180000
 # （doppler.h DPH_CN_ASSET_BASE）。这条是固件那条 _Static_assert 的镜像。
-_CN_ASSET_BASE = 0x180000
-assert DPH_BASE + DPH_REGION <= _CN_ASSET_BASE, (
-    f"表区 0x{DPH_BASE:06X}+0x{DPH_REGION:X} 越过汉化字库起点 "
-    f"0x{_CN_ASSET_BASE:06X}；收缩 DPH_REGION")
+# v7.0.0 表区迁至 0x1BA000..0x1C9FFF（位于 SONIC_RESERVE_BASE 0x1DE000 之前）
 
 # 容量拆成两条结构性断言，不再拿"最坏情况"反推条数上限
 # （FIX(CAP-BY-BYTES)，与固件 doppler.c 那两条 _Static_assert 一一对应）：
@@ -129,15 +127,15 @@ def fit_keep(passes):
 # A-law voice pack (0x102000..0x196510, 8 kHz mono, 607,504 B ≈ 76 s) on a
 # factory image, or 40 overlay apps + fonts + pinyin index on the Chinese
 # build - either way this tool never owns a byte of it.
-FLASH_FIRMWARE = (0x020000, 0x0A0000)
-FLASH_APP_SLOTS = (0x102000, 0x060000)   # 48 个 app 槽声明区 0x102000..0x162000
-# 原厂 A-law 语音包 0x102000..0x196510 (607,504 B) 被表区从中间切成两段。
-# 原来写成一段 (0x102000, 0x095000)，于是表区整个落在自己声明的"别人的地盘"
-# 里，guard() 把表区自己的每个地址都拒了 —— 这就是"点写入电台毫无反应"的
-# 真因（异常从 Tk 回调里抛出，窗口程序里没地方印 traceback）。
-# 现在只声明表区两侧的那两段，表区本身不属于任何禁区。
-FLASH_VOICE_HEAD = (0x102000, DPH_BASE - 0x102000)                # ..0x162000
-FLASH_VOICE_TAIL = (DPH_BASE + DPH_REGION, 0x197000 - (DPH_BASE + DPH_REGION))
+FLASH_FIRMWARE = (0x020000, 0x0E0000)       # FW 槽 0..4 (0x020000..0x0C0000) + 配置 bank 1..4 (..0x100000)
+FLASH_MB_STATE = (0x100000, 0x002000)       # Multiboot 状态扇区 A/B (0x100000..0x101FFF)
+FLASH_APP_SLOTS = (0x102000, 0x080000)      # Overlay Apps 64 槽 (0x102000..0x181FFF)
+FLASH_APP_RESERVE = (0x182000, DPH_BASE - 0x182000)  # APP RESERVE + 校准扇区 (0x182000..0x1B9FFF)
+FLASH_FW_ASSETS = (FW_ASSET_REGION_BASE, SONIC_RESERVE_BASE - FW_ASSET_REGION_BASE)  # FW0..FW4 资源区 (0x1CA000..0x1DDFFF)
+FLASH_SONIC = (SONIC_RESERVE_BASE, 0x200000 - SONIC_RESERVE_BASE)  # Sonic 4K 保留区 (0x1DE000..0x1FFFFF)
+# 兼容旧名（仅覆盖两侧不触碰表区本身的禁区）
+FLASH_VOICE_HEAD = (0x102000, DPH_BASE - 0x102000)
+FLASH_VOICE_TAIL = (DPH_BASE + DPH_REGION, 0x200000 - (DPH_BASE + DPH_REGION))
 TABLE_START = DPH_BASE
 TABLE_END = DPH_BASE + DPH_REGION
 
@@ -941,9 +939,9 @@ def guard(addr, length):
             "拒绝写入：0x{addr:06X}+{length} 超出表格区 "
             "0x{lo:06X}..0x{hi:06X}").format(addr=addr, length=length,
                                              lo=TABLE_START, hi=TABLE_END))
-    for (lo, ln) in (FLASH_FIRMWARE, FLASH_APP_SLOTS,
-                     FLASH_VOICE_HEAD, FLASH_VOICE_TAIL):
-        if addr < lo + ln and addr + length > lo:
+    for (lo, ln) in (FLASH_FIRMWARE, FLASH_MB_STATE, FLASH_APP_SLOTS,
+                     FLASH_APP_RESERVE, FLASH_FW_ASSETS, FLASH_SONIC):
+        if ln > 0 and addr < lo + ln and addr + length > lo:
             raise ValueError(tr("拒绝写入：与固件/APP/语音包区 0x{lo:06X} 重叠").format(lo=lo))
     return addr
 

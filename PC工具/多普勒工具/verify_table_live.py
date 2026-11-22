@@ -31,7 +31,7 @@ import serial
 
 import radio_proto as rp
 
-DPH_BASE = 0x00162000
+DPH_BASE = 0x001BA000
 DPH_HDR = 16
 DPH_ENTRY = 40
 DPH_ENTRY_MAX = 255
