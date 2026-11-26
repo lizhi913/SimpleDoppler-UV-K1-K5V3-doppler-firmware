@@ -10,6 +10,8 @@ app/.tmp/
 app/build/
 firmware/.tmp*/
 firmware/build/
+firmware/tests/sim/*.o
+firmware/tests/sim/out/
 node_modules/
 pctool/app/OUT/
 pctool/app/doppler_tool.json
