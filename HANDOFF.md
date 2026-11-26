@@ -48,7 +48,10 @@ doppler/
   artifacts/            当前交付：一对 bin + exe + 两个 apk + README.md + MANIFEST
   shared/tools/         抓 AMSAT/PaleWire 频点、生成白名单
   shared/devloop/       checks/ goldens/ evidence/ fixtures/ table-backups/ + dump_layout.py、gapmap.py
-旧树（只读，别在里面改）：
+  archive/              历史保真区（进库、只追加）：firmware-7.0.0-base/（上游官方基座 4,830 文件）、
+                        firmware-6.3.0/（上一代基线 4,604 文件，合并参考）、coast/（海岸线 bin）、
+                        snapshot-2026-11-12/（整仓 tar.gz 226 MB + 当时未提交清单）。见 archive/README.md
+旧树（已全部导入 archive/，磁盘上仅作对照；_park 可删）：
   ../default-workspace/多普勒/                      6.3 时期工作区
   ../default-workspace/fw-v7/                       7.0 源码原位置（已复制为 firmware/）
   ../default-workspace/doppler-ng/                  安卓原位置（已复制为 app/）
@@ -259,6 +262,12 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
   `sub != 0` 时武装倒计时被挂起；侧键一长按可能重复回调；`DPH_Enter()` 不清 `ptt_down`。
 - 仿真编不到：`app.c` 派发层只能静态守（`check_dispatch.py`）；`GENERIC_Key_PTT` 是桩，
   `RADIO_PrepareTX` 拒发闸门没走过；亚音只能语义观测。
+
+## 版本库
+
+- 仓已含全部历史保真资产：`git ls-files` 14,230 个文件、`.git` 约 331 MB（含 archive 里的 6.3/7.0 两棵源码与 226 MB 快照 tar.gz）。
+- 提交线：`7aa4260`（重排 + HANDOFF 合并）→ `cbe1b64`（archive 导入）。重排前历史在 `31042f8`。
+- 恢复任一旧文件：`git show <commit>:<path> > /tmp/x`；展开快照：`tar -xzf archive/snapshot-2026-11-12/多普勒-快照.tar.gz`。
 
 ## 容易踩的约定
 
