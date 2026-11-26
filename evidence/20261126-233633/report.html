@@ -1,0 +1,45 @@
+<!doctype html>
+<meta charset="utf-8"><title>dev_check 1px shift — FAIL</title>
+<style>
+ body{font:14px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif;margin:24px;color:#111;background:#fff}
+ h1{font-size:20px;margin:0 0 4px} .sub{color:#555;margin-bottom:16px}
+ .badge{display:inline-block;padding:4px 12px;border-radius:6px;color:#fff;background:#b42318;font-weight:700}
+ table{border-collapse:collapse;width:100%;margin:12px 0} td,th{border:1px solid #ddd;padding:6px 8px;vertical-align:top;text-align:left}
+ tr.bad td{background:#fff1f0} pre{margin:0;font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre-wrap}
+ figure{display:inline-block;margin:12px 16px 12px 0;vertical-align:top;border:1px solid #ddd;padding:8px;border-radius:8px;max-width:560px}
+ figure.bad{border-color:#b42318;box-shadow:0 0 0 2px #ffd7d2} figcaption{font-size:12px;color:#444;margin-bottom:6px}
+ img{image-rendering:pixelated;width:512px;height:224px;background:#fff;border:1px solid #eee}
+ .diff img{border-color:#b42318} .meta{font-size:11px;color:#777;margin-top:6px} .ok{color:#1a7f37}
+ .r{color:#b42318} ol{color:#333}
+</style>
+<h1>1px shift <span class="badge">FAIL</span></h1>
+<div class="sub">spec: /tmp/spec-shift1.json　工程: C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒　时间: 2026-11-26T15:36:33.998Z　
+ 通过 0 / 共 1　失败 1</div>
+<h2>失败项</h2>
+<table><thead><tr><th>断言</th><th>期望</th><th>实际</th></tr></thead><tbody><tr class="bad"><td>expect_diff</td><td><pre>{
+ &quot;golden&quot;: &quot;/tmp/run-shift1.png&quot;,
+ &quot;max_changed_px&quot;: 0,
+ &quot;ignore&quot;: [
+  {
+   &quot;x&quot;: 104,
+   &quot;y&quot;: 2,
+   &quot;w&quot;: 24,
+   &quot;h&quot;: 12
+  },
+  {
+   &quot;x&quot;: 6,
+   &quot;y&quot;: 45,
+   &quot;w&quot;: 100,
+   &quot;h&quot;: 9
+  }
+ ]
+}</pre></td><td><pre>{
+ &quot;changed_px&quot;: 5065,
+ &quot;diff_png&quot;: &quot;C:\\Users\\13766\\Documents\\deepseek-harness\\default-workspace\\多普勒\\evidence\\20261126-233633\\shift.diff.png&quot;
+}</pre></td></tr></tbody></table>
+<h2>截图与 diff</h2>
+<figure class="bad"><figcaption>shift.png <b class="r">✗ 有失败断言</b></figcaption><img alt="C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\evidence\20261126-233633\shift.png" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAA4AQAAAAAd3M1+AAABqUlEQVR42pXRv0vDQBQH8EPBOgjtpuLQoBAHBwOCVCzGP8DdsaDQQgURh4qKHt0cxCouKkIGl2rBICJCBSM4+GPQ2SJUW0ihFU8JqdbEPEms1bsWim+6fO7dfd8R9BLEWpPL9L88noNdaIrH2QbXe9vDcPQb+gQ413KlVXVk8xs8s7B+cWv61ZHyEWEKoppU2q50TPM42ij5PJxzx3UMaTzWXJJfEJyUpIyAqqUYA/uEgRWJAYBqyCjhoc5OrLcHXtdKNhRPw1YyoejHAWNBt+ENjy32d+HXA6/R4UBRmVfkJOhHAWO0DHORyaCotweM1sOaKfXBmlB7aEh8FGgYL4Zo2CEJ5o7MRHlttogclWI2ezlMxV5t8BhZvdrPt3tb4ABZpJLqHlh3On7H8Hk4/LcD/D77SFeu3uOC3YTuSBp5kYLIjEqBZZwwwIfySq2U+0tJBiCAQMsSA+Bza4/EAW4wAlLID4rwnoqnlwGe7Emzaj+Gz9SesgvwjBEUDLVXBLjbiMWdDsiG8vv4X3+uCs5QpbwOpH8306bMwAdhIc2CwkBJrpVSd7AvrhDyskmOBaYAAAAASUVORK5CYII=">
+        <div class="diff"><figcaption>diff（红=差异像素）</figcaption><img alt="C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\evidence\20261126-233633\shift.diff.png" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAA4CAIAAAC6xWeEAAADBElEQVR42u1cAZKDIAz0/y/zV95cr7UKyWYDqGe7DNNxFCFkkxBC7LQsyzJNf3We5/X6tz4ePW9W16Aar5h9VvdRb1WzmhizJX/zkuqT9XqUBeDdic9rHgCvZTFKaqAU/KcAEAk7Ly+4pYkfBtUkCQm12ZK4mebdoAJFA+o7YBYyDhnup0xQitcDTNBgAHx7zZMbqjZgWWI5cV6/swZUc9gKLE9u1uAyFqnTsh+4BsAyP8pzrM3ven8DgKPUPfISekGpJaHWv3hlPsELgtwvrutfGwDVUQBsNcC8FgDHAmDqQX0tAA7XgAKSgvsC4BAAkl6QAPgnAJSu52qtag9ndTm2LYHj77m20OUNvCxn6J3z5kwhiJr409k5aUdogMlc5F9G86yfem5Z3YYEoCbbGxp0ZQ7q3ant+HgAABd2FEeSa4iY927VJhfvi7qlAIjIIEFNBuMyGlBTxmOGRSw1N6wBjGrGFjUzkesBMOIHZvwLxm1AzO6gNQBpj8eW0bFreUEXVwEgAARAHM5kXFJiD6GaAYBzJ7CnL/4O0gCwLWzNnFDNaIAXZvA3itKAs9YA89TsIwCgTi6f8QQ/MyE6d5OtyAHAJx6QJ88CIAPGeqhCHH2T6yI0Qda+PJvVc0t5jxI13jDw2X8pE9QTYvswAEzuF6zvySZp14Av8XaQ+BcANGUfSQNyAOyUAKzYA0xQdLKhDZeCcV8VikgdQwrUIRrAhNjigMQ/+ArllgCY67B39NgQyFNlvSDsF/HnBOJ1nxdEh50bUhMEwEd468ynMoT7MEpcyH5edHDfe+AcYDP9OvU0VdautmTgzDuQJs58zZKirRjL62ri5xlmwTPTMLnWPMOC75j1ZnvcZyeFTD9T6hsPUgOKsU029auCh2tKD7DoDCSvVwMw0QwARcshGITmyKMEGM8hJqhXA0hl9xSZsb9jc4zvWyaxQAAIAJXLAZhVulfdXgAkjCQfzL8hEAAnAcDsqAXAeQD0800AtAMwhGkCIA2AGfaQF3RzL0hFG7EvLT9FcsaAoNa8NwAAAABJRU5ErkJggg=="></div>
+        <div class="meta">原始 dump: C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\evidence\20261126-233633\shift.dump.bin｜903 B</div></figure>
+<h2>步骤</h2>
+<ol><li>{&quot;step&quot;:&quot;steps[0]&quot;,&quot;action&quot;:&quot;key&quot;,&quot;key&quot;:&quot;KEY_EXIT&quot;,&quot;hold_ms&quot;:60,&quot;ok&quot;:true,&quot;polls&quot;:6}</li><li>{&quot;step&quot;:&quot;steps[1]&quot;,&quot;action&quot;:&quot;key&quot;,&quot;key&quot;:&quot;KEY_EXIT&quot;,&quot;hold_ms&quot;:60,&quot;ok&quot;:true,&quot;polls&quot;:6}</li><li>{&quot;step&quot;:&quot;steps[2]&quot;,&quot;action&quot;:&quot;key&quot;,&quot;key&quot;:&quot;KEY_EXIT&quot;,&quot;hold_ms&quot;:60,&quot;ok&quot;:true,&quot;polls&quot;:6}</li><li>{&quot;step&quot;:&quot;steps[3]&quot;,&quot;action&quot;:&quot;key&quot;,&quot;key&quot;:&quot;KEY_EXIT&quot;,&quot;hold_ms&quot;:60,&quot;ok&quot;:true,&quot;polls&quot;:6}</li><li>{&quot;step&quot;:&quot;steps[4]&quot;,&quot;action&quot;:&quot;wait&quot;,&quot;ms&quot;:500,&quot;ok&quot;:true}</li><li>{&quot;step&quot;:&quot;steps[5]&quot;,&quot;action&quot;:&quot;key&quot;,&quot;key&quot;:&quot;KEY_F&quot;,&quot;hold_ms&quot;:60,&quot;ok&quot;:true,&quot;polls&quot;:6}</li><li>{&quot;step&quot;:&quot;steps[6]&quot;,&quot;action&quot;:&quot;wait&quot;,&quot;ms&quot;:400,&quot;ok&quot;:true}</li><li>{&quot;step&quot;:&quot;steps[7]&quot;,&quot;action&quot;:&quot;key&quot;,&quot;key&quot;:&quot;KEY_0&quot;,&quot;hold_ms&quot;:60,&quot;ok&quot;:true,&quot;polls&quot;:6}</li><li>{&quot;step&quot;:&quot;steps[8]&quot;,&quot;action&quot;:&quot;wait&quot;,&quot;ms&quot;:1200,&quot;ok&quot;:true}</li><li>{&quot;step&quot;:&quot;steps[9]&quot;,&quot;action&quot;:&quot;key&quot;,&quot;key&quot;:&quot;KEY_MENU&quot;,&quot;hold_ms&quot;:60,&quot;ok&quot;:true,&quot;polls&quot;:6}</li><li>{&quot;step&quot;:&quot;steps[10]&quot;,&quot;action&quot;:&quot;wait&quot;,&quot;ms&quot;:1200,&quot;ok&quot;:true}</li><li>{&quot;step&quot;:&quot;steps[11]&quot;,&quot;action&quot;:&quot;screenshot&quot;,&quot;file&quot;:&quot;shift.png&quot;,&quot;ok&quot;:true}</li><li>{&quot;step&quot;:&quot;steps[12]&quot;,&quot;action&quot;:&quot;expect_diff&quot;,&quot;ok&quot;:false,&quot;changed&quot;:5065,&quot;diff&quot;:&quot;C:\\Users\\13766\\Documents\\deepseek-harness\\default-workspace\\多普勒\\evidence\\20261126-233633\\shift.diff.png&quot;}</li></ol>

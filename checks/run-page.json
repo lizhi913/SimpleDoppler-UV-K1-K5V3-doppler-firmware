@@ -1,0 +1,121 @@
+{
+  "name": "RUN 页版面",
+  "update_golden": false,
+  "steps": [
+    {
+      "key": "KEY_EXIT"
+    },
+    {
+      "key": "KEY_EXIT"
+    },
+    {
+      "key": "KEY_EXIT"
+    },
+    {
+      "key": "KEY_EXIT"
+    },
+    {
+      "wait_ms": 500
+    },
+    {
+      "key": "KEY_F"
+    },
+    {
+      "wait_ms": 400
+    },
+    {
+      "key": "KEY_0"
+    },
+    {
+      "wait_ms": 1200
+    },
+    {
+      "screenshot": "ready.png"
+    },
+    {
+      "expect_text": {
+        "text": "TX",
+        "y": 21,
+        "x_tol": 8,
+        "y_tol": 3
+      }
+    },
+    {
+      "expect_not_text": {
+        "text": "--:--:--"
+      }
+    },
+    {
+      "key": "KEY_MENU"
+    },
+    {
+      "wait_ms": 1200
+    },
+    {
+      "screenshot": "run.png"
+    },
+    {
+      "expect_text": {
+        "text": "RX",
+        "y": 0,
+        "x_tol": 8,
+        "y_tol": 2
+      }
+    },
+    {
+      "expect_text": {
+        "text": "TX",
+        "y": 12,
+        "x_tol": 8,
+        "y_tol": 2
+      }
+    },
+    {
+      "expect_text": {
+        "text": "BW",
+        "y": 20,
+        "x_tol": 8,
+        "y_tol": 2
+      }
+    },
+    {
+      "expect_pixel": {
+        "x": 2,
+        "y": 47,
+        "on": true
+      }
+    },
+    {
+      "expect_diff": {
+        "golden": "goldens/run.png",
+        "max_changed_px": 0,
+        "ignore": [
+          {
+            "x": 104,
+            "y": 2,
+            "w": 24,
+            "h": 12
+          },
+          {
+            "x": 6,
+            "y": 45,
+            "w": 100,
+            "h": 9
+          },
+          {
+            "x": 94,
+            "y": 22,
+            "w": 14,
+            "h": 12
+          },
+          {
+            "x": 110,
+            "y": 36,
+            "w": 18,
+            "h": 10
+          }
+        ]
+      }
+    }
+  ]
+}

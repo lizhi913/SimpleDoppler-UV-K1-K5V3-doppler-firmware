@@ -38,6 +38,11 @@ tests/sim/              PC 上的"假电台"：把 doppler.c 原样编到宿主�
 # 编固件（工具链在 <workspace>/tc/root/mingw64/bin）→ 产物 .gobj/f4hwn.sstv.bin
 cd 多普勒/固件源码/uvk1-v6.3.0 && PATH=<workspace>/tc/root/mingw64/bin:$PATH \
   PYTHONIOENCODING=utf-8 python .gfw.py
+# 烧固件：AI 自己烧，不用等人发话。编出新 bin、或发现设备上还是旧固件，就烧。
+# 页面 <https://armel.github.io/uvstudio/#firmware-slots> 已连 COM7（右上角绿点）时，
+# 用 browser-skill 驱动：点空槽位 → 固件文件 input 上传 bin → 目标插槽选同一槽 →
+# 点「写入插槽」→ 断言该行大小 == bin 字节数 且 状态 = 有效。详见 skill `flash-firmware`。
+# 唯一要人的一步：页面没连上时，请操作员点连接选 COM7（原生弹窗无法程序化）。
 # 回归（离线六层；后三层要电台/MuMu）
 cd 多普勒/PC工具/多普勒工具 && bash verify_all.sh --fast
 # 双语守门（verify_all 第 13 层单独跑也行）：中文字面量必须走 tr()、lang_en.json

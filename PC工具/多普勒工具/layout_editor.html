@@ -123,10 +123,10 @@
 const W=128, H=56, Z=6;
 const PAGES=['READY','RUN','DONE','EMPTY','CLOCK','CALIBRATE','INFO','PRE-LISTEN','POST-LISTEN'];
 const SAMPLE={ $F:'145.7976', $E:'42', $D:'<-125', $O:'-2360', $P:'60', $L:'-04:12',
-               $U:'06:18', $N:'1', $T:'17', $M:'68', $A:'10:20', $W:'6.5K',
-               $S:'RS-44 & BR', $C:'22:41:07', $K:'12:34', $X:'1.0062',
+               $U:'06:18', $N:'1', $T:'17', $M:'68', $A:'A180', $W:'6.5K',
+               $S:'RS-44 & BR', $C:'05:30', $K:'12:34:56', $X:'1.0062',
                $R:'04:12', $I:'------', $Q:'5W', $Y:'145.98900', $Z:'T67.0', $J:'APP',
-               $G:'65535', $H:'-0.8', $B:'10-26',
+               $G:'65535', $H:'+12', $B:'10-26',
                /* 符号占位符：$ 后面跟符号不是合法的 JS 标识符，键必须加引号。 */
                '$!':'M RUN', '$@':'NO TABLE', '$V':'1.0062',
                /* 信息页（page 6）专用，全部只读 */
@@ -139,13 +139,13 @@ const SAMPLE={ $F:'145.7976', $E:'42', $D:'<-125', $O:'-2360', $P:'60', $L:'-04:
    排版要守的是"最坏情况不重叠"，用常见值排出来好看没有意义 —— $Z 常见是
    T67.0（5 字），最坏是 T254.0（6 字），差 4 px 就是压不压字的差别。 */
 const WORST = { $F:'1267.99000', $Y:'1267.99000', $Z:'T254.0', $D:'<-125',
-                $O:'-12345', $P:'100', $J:'LOCK', $Q:'5W', $C:'22:41:07',
-                $S:'RS-44 & BR', $R:'04:12', $B:'10-26', $A:'10:20',
-                $U:'06:18', $M:'68', $E:'42', $G:'65535', $H:'-0.8',
+                $O:'-12345', $P:'100', $J:'LOCK', $Q:'5W', $C:'05:30',
+                $S:'RS-44 & BR', $R:'04:12', $B:'10-26', $A:'A180',
+                $U:'06:18', $M:'68', $E:'42', $G:'65535', $H:'-12.3',
                 $L:'-04:12', $V:'1.0062', '$*':'10', '$!':'ARMED', '$@':'NO TABLE',
                 '$#':'v6.3.0', '$%':'Oct 27 2026', '$&':'23:05:56', '$?':'1', '$=':'7.9V',
                 '$^':'17 26-10-27', '$<':'128', '$>':'+12', '$+':'3h12m', $I:'------',
-                $T:'17', $K:'12:34', $N:'1', $W:'6.5K', $X:'1.0062' };
+                $T:'17', $K:'12:34:56', $N:'1', $W:'6.5K', $X:'1.0062' };
 WORST['$-'] = '25k';
 /* '$!' 的最坏串跟页走：只有就绪页会印 "M RUN  HOLD:PRE"。 */
 const WORST_PAGE = { '0|$!': 'M RUN  HOLD:PRE' };
@@ -212,13 +212,18 @@ function metrics(it, pg){
   if (it.font === 'bar') return {l:it.x, r:it.x+88, t:it.y, b:it.y+6, s:'', it};
   let cw, h, top;
   if (it.font === 'tiny')            { cw = 4;  h = 6;  top = it.y; }
-  else if (it.font === 'big')        { cw = 13; h = 16; top = Math.min(it.y, 5) * 8; }
-  else                               { cw = 7;  h = 7;  top = it.y; }
+  else if (it.font === 'big')        { cw = 13; h = 16; top = it.y; }
+  else                               { cw = 6;  h = 7;  top = it.y; }
   const w = s.length * cw;
   let l;
-  if (it.align === 'right')       l = (w >= it.x) ? 0 : it.x - w;
-  else if (it.align === 'center') l = (w >= W) ? 0 : Math.floor((W - w) / 2);
-  else                            l = it.x;
+  if (it.font === 'big') {
+    if (it.align === 'center') l = (w >= W) ? 0 : Math.floor((W - w) / 2);
+    else                       l = it.x;
+  } else {
+    if (it.align === 'right')       l = (w >= it.x) ? 0 : it.x - w;
+    else if (it.align === 'center') l = (it.x >= Math.floor(w / 2)) ? it.x - Math.floor(w / 2) : 0;
+    else                            l = it.x;
+  }
   return {l, r:l + w - 1, t:top, b:top + h - 1, s, it};
 }
 
@@ -236,10 +241,10 @@ function drawTiny(s,x,y){ for(const ch of s){ const g=tinyGlyph(ch);
 
 function drawSmall(s,x,y,bold){ for(const ch of s){ const g=smallGlyph(ch);
   if(g) for(let r=0;r<7;r++) for(let c=0;c<6;c++) if(g[r][c]){ plot(x+c,y+r); if(bold) plot(x+c+1,y+r); }
-  x+=7; } }
+  x+=6; } }
 
-function drawBig(s,line){
-  const y=Math.min(line,5)*8, w=s.length*13, x0=Math.floor((W-w)/2);
+function drawBig(s,y,align){
+  const w=s.length*13, x0=(align==='center')?Math.floor((W-w)/2):0;
   let x=x0;
   for(const ch of s){ const g=bigGlyph(ch);
     if(g) for(let c=0;c<7;c++){
@@ -262,7 +267,7 @@ function render(){
   for(const it of model[page]){
     const t=textOf(it);
     if(it.font==='bar'){ drawBar(it.x, it.y, 60); continue; }
-    if(it.font==='big') drawBig(t, it.y);
+    if(it.font==='big') drawBig(t, it.y, it.align);
     else if(it.font==='tiny') drawTiny(t, startX(it), it.y);
     else drawSmall(t, startX(it), it.y, it.font==='bold');
   }
@@ -466,7 +471,7 @@ window.onmousemove=e=>{
   const mx=(e.clientX-r.left)/Z, my=(e.clientY-r.top)/Z;
   const it=model[page][sel]; if(!it) return;
   it.x=Math.max(0,Math.min(127,Math.round(mx-drag.dx)));
-  it.y=Math.max(0,Math.min(it.font==='big'?5:55,Math.round(my-drag.dy)));
+  it.y=Math.max(0,Math.min(55,Math.round(my-drag.dy)));
   buildList(); buildProps(); render();
 };
 
@@ -487,7 +492,7 @@ window.onkeydown=e=>{
   const map={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
   if(map[e.key]){ e.preventDefault();
     it.x=Math.max(0,Math.min(127,it.x+map[e.key][0]));
-    it.y=Math.max(0,Math.min(it.font==='big'?5:55,it.y+map[e.key][1]));
+    it.y=Math.max(0,Math.min(55,it.y+map[e.key][1]));
     buildList(); buildProps(); render(); diagCache=checkMode?validate():null; drawDiag(); }
 };
 
@@ -550,40 +555,38 @@ function defaultModel(){
   return [
     /* 0 READY */
     [
-      {text: '$S', font: 'tiny', x: 6, y: 0, align: 'left'},
-      {text: '$N/$T', font: 'tiny', x: 126, y: 0, align: 'right'},
+      {text: '$S', font: 'tiny', x: 3, y: 3, align: 'left'},
+      {text: '$N/$T', font: 'tiny', x: 126, y: 3, align: 'right'},
       {text: 'TX $Y', font: 'tiny', x: 3, y: 21, align: 'left'},
-      {text: '$Z', font: 'tiny', x: 127, y: 21, align: 'right'},
-      {text: 'EL $M', font: 'tiny', x: 2, y: 32, align: 'left'},
+      {text: '$Z', font: 'tiny', x: 85, y: 21, align: 'right'},
+      {text: 'EL $M', font: 'tiny', x: 4, y: 30, align: 'left'},
       {text: 'DUR $U', font: 'tiny', x: 126, y: 40, align: 'right'},
-      {text: '$C', font: 'tiny', x: 104, y: 0, align: 'right'},
+      {text: '$C', font: 'tiny', x: 83, y: 3, align: 'right'},
       {text: '$!', font: 'tiny', x: 2, y: 49, align: 'left'},
       {text: 'EXIT', font: 'tiny', x: 126, y: 49, align: 'right'},
-      {text: '$R', font: 'tiny', x: 97, y: 12, align: 'left'},
-      {text: 'BW $-', font: 'tiny', x: 70, y: 49, align: 'left'},
+      {text: '$R', font: 'tiny', x: 103, y: 12, align: 'left'},
+      {text: 'BW $-', font: 'tiny', x: 33, y: 30, align: 'left'},
       {text: '$B $A', font: 'tiny', x: 126, y: 32, align: 'right'},
-      {text: 'SW $W', font: 'tiny', x: 2, y: 40, align: 'left'},
+      {text: 'SW $W', font: 'tiny', x: 4, y: 38, align: 'left'},
       {text: 'RX $F', font: 'bold', x: 3, y: 11, align: 'left'},
     ],
     /* 1 RUN */
     [
-      {text: 'RX $F', font: 'bold', x: 4, y: 2, align: 'left'},
-      {text: 'TX $Y', font: 'tiny', x: 4, y: 12, align: 'left'},
-      {text: '$Z', font: 'tiny', x: 119, y: 12, align: 'right'},
+      {text: 'RX $F', font: 'bold', x: 3, y: 4, align: 'left'},
+      {text: 'TX $Y', font: 'tiny', x: 3, y: 12, align: 'left'},
+      {text: '$Z', font: 'tiny', x: 104, y: 12, align: 'right'},
       {text: '', font: 'bar', x: 2, y: 47, align: 'left'},
-      {text: 'EL $E', font: 'tiny', x: 3, y: 23, align: 'left'},
+      {text: 'EL $E', font: 'tiny', x: 7, y: 27, align: 'left'},
       {text: '$P%', font: 'tiny', x: 109, y: 48, align: 'right'},
-      {text: '$G km', font: 'tiny', x: 3, y: 31, align: 'left'},
-      {text: '$L', font: 'tiny', x: 124, y: 3, align: 'right'},
-      {text: '$Q', font: 'tiny', x: 81, y: 12, align: 'left'},
-      {text: '$C', font: 'tiny', x: 127, y: 41, align: 'right'},
-      {text: '$H km/s', font: 'tiny', x: 3, y: 39, align: 'left'},
-      {text: '$O Hz', font: 'tiny', x: 127, y: 33, align: 'right'},
-      {text: '$D', font: 'bold', x: 99, y: 21, align: 'right'},
-      {text: 'dB', font: 'bold', x: 102, y: 21, align: 'left'},
-      {text: '$*s', font: 'tiny', x: 46, y: 39, align: 'left'},
-      {text: 'BW $-', font: 'tiny', x: 64, y: 39, align: 'left'},
-      {text: '$J', font: 'tiny', x: 127, y: 48, align: 'right'},
+      {text: '$G km', font: 'tiny', x: 7, y: 33, align: 'left'},
+      {text: '$L', font: 'tiny', x: 125, y: 5, align: 'right'},
+      {text: '$Q', font: 'tiny', x: 60, y: 12, align: 'left'},
+      {text: '$H km/s', font: 'tiny', x: 7, y: 39, align: 'left'},
+      {text: '$O Hz', font: 'tiny', x: 97, y: 38, align: 'right'},
+      {text: '$D', font: 'bold', x: 104, y: 24, align: 'right'},
+      {text: 'dB', font: 'bold', x: 107, y: 24, align: 'left'},
+      {text: '$*s', font: 'tiny', x: 114, y: 38, align: 'left'},
+      {text: 'BW $-', font: 'tiny', x: 7, y: 20, align: 'left'},
     ],
     /* 2 DONE */
     [
@@ -625,7 +628,7 @@ function defaultModel(){
       {text: 'DOPPLER INFO', font: 'bold', x: 2, y: 1, align: 'left'},
       {text: 'FW $# $%', font: 'tiny', x: 2, y: 9, align: 'left'},
       {text: 'BASE F4HWN', font: 'tiny', x: 2, y: 17, align: 'left'},
-      {text: 'DEV  BG0FPJ', font: 'small', x: 47, y: 16, align: 'left'},
+      {text: 'DEV  BG0FPJ', font: 'tiny', x: 49, y: 17, align: 'left'},
       {text: 'PH $? $= $J', font: 'tiny', x: 2, y: 25, align: 'left'},
       {text: 'TBL $^ T $<', font: 'tiny', x: 1, y: 33, align: 'left'},
       {text: 'CAL $> UP $+', font: 'tiny', x: 2, y: 41, align: 'left'},
