@@ -1,17 +1,19 @@
+# archive/ 是历史保真区：里面的东西一律进库，不受上面规则影响（.gitignore 无法反向取消子目录，故 archive 内不放可重建产物）
 # 构建产物与本地状态：可重建，不进库（源码与交付件必须进库）
-.tmp/
-__pycache__/
 *.pyc
 .gobj/
-firmware/build/
-app/build/
+.tmp/
+__pycache__/
 app/.gradle/
 app/.idea/
-pctool/app/OUT/
-pctool/app/logs/
-pctool/app/doppler_tool.json
-pctool/app/tle_cache.json
+app/.tmp/
+app/build/
+firmware/.tmp*/
+firmware/build/
 node_modules/
-shared/devloop/evidence/*/
+pctool/app/OUT/
+pctool/app/doppler_tool.json
+pctool/app/logs/
+pctool/app/tle_cache.json
 shared/devloop/.locks/
-# archive/ 是历史保真区：里面的东西一律进库，不受上面规则影响（.gitignore 无法反向取消子目录，故 archive 内不放可重建产物）
+shared/devloop/evidence/*/

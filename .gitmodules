@@ -1,0 +1,8 @@
+[submodule "app"]
+	path = app
+	url = ../archive/legacy/doppler-ng-old-repo.bundle
+	shallow = true
+
+# app 是嵌套仓库（安卓 App 自带 6 条提交）。克隆时若无远端，用
+#   git clone archive/legacy/doppler-ng-old-repo.bundle app && git -C app checkout 5b3c568
+# 恢复；完整历史另存于该 bundle。
