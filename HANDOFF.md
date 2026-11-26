@@ -269,6 +269,16 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 - 提交线：`7aa4260`（重排 + HANDOFF 合并）→ `cbe1b64`（archive 导入）。重排前历史在 `31042f8`。
 - 恢复任一旧文件：`git show <commit>:<path> > /tmp/x`；展开快照：`tar -xzf archive/snapshot-2026-11-12/多普勒-快照.tar.gz`。
 
+## 临时文件放哪（硬规矩）
+
+所有临时产物只放 `<repo>/.tmp/`，不进库（已 gitignore），细则见 `.tmp/README.md`：
+
+- `.tmp/scripts/` —— 一次性脚本先写成文件再跑（探针、批处理、临时 .c/.s/.bat/.ps1），别在命令行现拼长脚本；用完即删。
+- `.tmp/logs/` —— 构建/测试日志（cmake、gradle、adb、pip）重定向到这里，控制台只看 `tail`/`grep`。
+- `.tmp/probe/` —— 权限/编译器/串口诊断的中间产物（.o、.i、.bin），诊断完立刻删。
+- 要留档的证据放 `shared/devloop/evidence/<日期>-<主题>/`，不放 .tmp。
+- TMP 不要用系统 %TEMP%：本机 Temp 目录曾让 arm 工具链 `Permission denied`；要用就 `export TEMP=$(cygpath -w $PWD/.tmp/logs)`。
+
 ## 容易踩的约定
 
 - `doppler_layout.h` 是**生成物**，改版面走排版器。
