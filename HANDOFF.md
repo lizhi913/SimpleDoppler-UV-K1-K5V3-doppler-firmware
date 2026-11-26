@@ -265,7 +265,7 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 
 ## 版本库
 
-- 仓已含全部历史保真资产：`git ls-files` 14,230 个文件、`.git` 约 331 MB（含 archive 里的 6.3/7.0 两棵源码与 226 MB 快照 tar.gz）。
+- 仓已含全部历史保真资产：`git ls-files` 14,228 个文件、`.git` 约 331 MB（含 archive 里的 6.3/7.0 两棵源码与 226 MB 快照 tar.gz）。
 - 提交线：`7aa4260`（重排 + HANDOFF 合并）→ `cbe1b64`（archive 导入）。重排前历史在 `31042f8`。
 - 恢复任一旧文件：`git show <commit>:<path> > /tmp/x`；展开快照：`tar -xzf archive/snapshot-2026-11-12/多普勒-快照.tar.gz`。
 
