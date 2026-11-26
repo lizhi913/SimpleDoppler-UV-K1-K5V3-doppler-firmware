@@ -1,0 +1,5 @@
+过境 1 段：
+  11-08 13:38:38Z   624s  max_el= 30.3  pts=63
+TABLE len=4474 sectors=2 entries=1 pts=63 step_ms=10000 data_off=0x163000
+公式 16 + 40×1 + 6×63 = 434（表长 4474）
+写入失败：could not open port 'COM99': FileNotFoundError(2, '系统找不到指定的文件。', None, 2)

@@ -1,0 +1,13 @@
+{
+  "dumped_at": "2026-11-08 20:13:53",
+  "port": "COM7",
+  "start": "0x162000",
+  "length": 65536,
+  "md5": "5a59679184d32af242824bb42b0e0e72",
+  "file": "handset-2026-11-08.bin",
+  "magic": "DPT1",
+  "ver": 5,
+  "count": 2,
+  "data_off": "0x163000",
+  "day": "2026-11-05"
+}

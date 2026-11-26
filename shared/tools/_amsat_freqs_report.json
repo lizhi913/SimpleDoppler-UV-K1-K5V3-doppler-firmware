@@ -1,0 +1,1177 @@
+{
+ "status": [
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继",
+   "http": "联网 200",
+   "rows": 9
+  },
+  {
+   "page": "live-linear-satellites",
+   "mode": "线性",
+   "http": "联网 200",
+   "rows": 8
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "http": "联网 200",
+   "rows": 13
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "http": "联网 200",
+   "rows": 26
+  },
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "http": "联网 200",
+   "rows": 10
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "http": "联网 200",
+   "rows": 20
+  }
+ ],
+ "addable": [
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CANVAS",
+   "freqs": [
+    437.25
+   ],
+   "note": "437.250 MHz 437.250 MHz Launched April 7, 2026. Digipeater AX.25 : AFSK 1200 bps (available after the scientific phase, ",
+   "norad": 68635,
+   "tle": "CANVAS",
+   "amateur": [
+    437.25
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "HC1PX(GALAPAGOS-UTE-SWSU)",
+   "freqs": [
+    437.05
+   ],
+   "note": "437.050 MHz(SSTV Robot36) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 67279,
+   "tle": "GALAPAGOS-UTE-SWSU",
+   "amateur": [
+    437.05
+   ]
+  },
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继+数字中继+图像/SSTV+图像/SSTV",
+   "name": "IO-86(LAPAN-A2)",
+   "freqs": [
+    145.825,
+    145.88,
+    435.88
+   ],
+   "note": "145.880 MHz(88.5 Hz CTCSS) 435.880 MHz ScheduleAPRS Low inclination orbit +/- 30 degrees of equator.",
+   "norad": 40931,
+   "tle": "IO-86",
+   "amateur": [
+    145.825,
+    145.88,
+    435.88
+   ]
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "name": "KNACKSAT-2",
+   "freqs": [
+    145.825
+   ],
+   "note": "145.825 MHz(9k6 FSK/APRS) ",
+   "norad": 67683,
+   "tle": "KNACKSAT-2",
+   "amateur": [
+    145.825
+   ]
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "name": "KOSTKA",
+   "freqs": [
+    436.87
+   ],
+   "note": "436.870 MHz(9k6 GFSK/G3RUH) OK0KST ",
+   "norad": 69935,
+   "tle": "KOSTKA",
+   "amateur": [
+    436.87
+   ]
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "Lilium-4",
+   "freqs": [
+    145.825,
+    145.98,
+    435.25
+   ],
+   "note": "145.825 MHz(APRS) 145.825 MHz(APRS) Launched 2026-03-30 11:20 UTC. Currently in testing.Satellite Call Sign: BN0YCASuppo",
+   "norad": 71922,
+   "tle": "LILIUM-4",
+   "amateur": [
+    145.825,
+    145.98,
+    435.25
+   ]
+  },
+  {
+   "page": "live-linear-satellites",
+   "mode": "线性",
+   "name": "QO-100 (Es’hail-2/P4A)S/x Non-Inverting Analog",
+   "freqs": [
+    2400.0,
+    2400.5,
+    2409.5,
+    10489.5,
+    10490.0,
+    10491.0,
+    10499.0
+   ],
+   "note": "Uplink USB: 2400.000 MHz – 2400.500 MHzDownlink USB: 10489.500 MHz – 10490.000 MHz Geostationary at 25.9 degrees east. A",
+   "norad": 43700,
+   "tle": "QO-100",
+   "amateur": [
+    2400.0,
+    2400.5,
+    2409.5,
+    10489.5,
+    10490.0,
+    10491.0,
+    10499.0
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS27S(UTMN-2)",
+   "freqs": [
+    436.125
+   ],
+   "note": "436.125 MHz(SSTV Robot36) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 57203,
+   "tle": "UTMN 2 (RS27S)",
+   "amateur": [
+    436.125
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS57S(Monitor-4)",
+   "freqs": [
+    436.08
+   ],
+   "note": "436.080 MHz(SSTV Robot36) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 57182,
+   "tle": "MONITOR-4 (RS57S)",
+   "amateur": [
+    436.08
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS58S(Monitor-3)",
+   "freqs": [
+    435.29
+   ],
+   "note": "435.290 MHz(SSTV Robot36) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 57180,
+   "tle": "MONITOR-3 (RS58S)",
+   "amateur": [
+    435.29
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS61S(239Alferov)",
+   "freqs": [
+    436.27
+   ],
+   "note": "436.270 MHz(SSDV 9k6 GFSK/Geoscan) Received image. GFSK 9k6 (Geoscan protocol).Watch “Satellites for Hams…!!!” and the L",
+   "norad": 64881,
+   "tle": "239ALFEROV (RS61S)",
+   "amateur": [
+    436.27
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV+图像/SSTV",
+   "name": "RS83S(Lobachevsky)",
+   "freqs": [
+    436.32
+   ],
+   "note": "436.320 MHz(SSTV & SSDV) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 67284,
+   "tle": "LOBACHEVSKY (RS83S)",
+   "amateur": [
+    436.32
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS90S(Luca)",
+   "freqs": [
+    437.18
+   ],
+   "note": "437.180 MHz(SSDV 2k4 GMSK) Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 67287,
+   "tle": "LUCA (RS90S)",
+   "amateur": [
+    437.18
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS92S2(Geoscan-2)",
+   "freqs": [
+    436.16
+   ],
+   "note": "436.160 MHz(SSDV 9k6 GFSK/Geoscan) Received image. Geoscan protocol.Watch “Satellites for Hams…!!!” and the Libre Space ",
+   "norad": 64890,
+   "tle": "GEOSCAN 2 (RS92S2)",
+   "amateur": [
+    436.16
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS92S4(Geoscan-4)",
+   "freqs": [
+    435.335
+   ],
+   "note": "435.335 MHz(SSDV 9k6 GFSK/Geoscan) Received image. Geoscan protocol.Watch “Satellites for Hams…!!!” and the Libre Space ",
+   "norad": 64892,
+   "tle": "GEOSCAN 4 (RS92S4)",
+   "amateur": [
+    435.335
+   ]
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS92S5(Geoscan-5)",
+   "freqs": [
+    436.66
+   ],
+   "note": "436.660 MHz(SSDV 9k6 GFSK/Geoscan) Received image. Geoscan protocol.Watch “Satellites for Hams…!!!” and the Libre Space ",
+   "norad": 64891,
+   "tle": "GEOSCAN 5 (RS92S5)",
+   "amateur": [
+    436.66
+   ]
+  }
+ ],
+ "drift": [
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "AO-123(ASRTU-1 or RS64S)",
+   "freqs": [
+    436.21
+   ],
+   "note": "436.210 MHz(SSDV 9k6 BPSK) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info. Decod",
+   "norad": 61781,
+   "tle": "AO-123",
+   "amateur": [
+    436.21
+   ],
+   "local_down": 435.4,
+   "amsat": 436.21
+  }
+ ],
+ "same": [
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继",
+   "name": "AO-123(ASRTU-1)",
+   "freqs": [
+    145.85,
+    435.4
+   ],
+   "note": "145.850 MHz(67 Hz CTCSS) 435.400 MHz ",
+   "norad": 61781,
+   "tle": "AO-123",
+   "amateur": [
+    145.85,
+    435.4
+   ],
+   "local_down": 435.4,
+   "amsat": 435.4
+  },
+  {
+   "page": "live-linear-satellites",
+   "mode": "线性",
+   "name": "AO-73 (FUNcube-1)U/v Inverting Analog",
+   "freqs": [
+    145.935,
+    145.95,
+    145.97,
+    435.13,
+    435.15
+   ],
+   "note": "Uplink LSB: 435.130 MHz – 435.150 MHzDownlink USB: 145.950 MHz – 145.970 MHz 1k2 BPSK 145.935 MHz telemetry. Transponder",
+   "norad": 39444,
+   "tle": "AO-73",
+   "amateur": [
+    145.935,
+    145.95,
+    145.97,
+    435.13,
+    435.15
+   ],
+   "local_down": 145.95,
+   "amsat": 145.95
+  },
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继",
+   "name": "AO-91(RadFxSat / Fox-1B)",
+   "freqs": [
+    145.96,
+    435.25
+   ],
+   "note": "435.250 MHz 145.960 MHz Due to battery status, please do not attempt to access while in eclipse.",
+   "norad": 43017,
+   "tle": "AO-91",
+   "amateur": [
+    145.96,
+    435.25
+   ],
+   "local_down": 145.96,
+   "amsat": 145.96
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "name": "ARICA-2",
+   "freqs": [
+    436.83
+   ],
+   "note": "436.830 MHz(4k8 GMSK and AX.25) How to use the satellite.",
+   "norad": 68796,
+   "tle": "ARICA 2",
+   "amateur": [
+    436.83
+   ],
+   "local_down": 436.83,
+   "amsat": 436.83
+  },
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继",
+   "name": "CAS-3H(LilacSat-2)",
+   "freqs": [
+    144.35,
+    437.2
+   ],
+   "note": "144.350 MHz 437.200 MHz FM transponder has no set schedule.When the FM transponder is not on, there is a telemetry beaco",
+   "norad": 40908,
+   "tle": "LILACSAT-2",
+   "amateur": [
+    144.35,
+    437.2
+   ],
+   "local_down": 437.2,
+   "amsat": 437.2
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CO-128(MARMOTSat)",
+   "freqs": [
+    145.875
+   ],
+   "note": "145.875 MHz(1k2 GMSK/GreenCube) 145.875 MHz(1k2 GMSK/GreenCube) In commissioning.",
+   "norad": 69912,
+   "tle": "CO-128",
+   "amateur": [
+    145.875
+   ],
+   "local_down": 145.875,
+   "amsat": 145.875
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "name": "CroCube",
+   "freqs": [
+    436.775
+   ],
+   "note": "436.775 MHz(9k6 GFSK/G3RUH) 9A0CC ",
+   "norad": 62394,
+   "tle": "CroCube",
+   "amateur": [
+    436.775
+   ],
+   "local_down": 436.775,
+   "amsat": 436.775
+  },
+  {
+   "page": "live-linear-satellites",
+   "mode": "线性",
+   "name": "FO-29 (JAS-2)V/u Inverting Analog",
+   "freqs": [
+    145.9,
+    146.0,
+    435.795,
+    435.8,
+    435.9
+   ],
+   "note": "Uplink LSB: 145.900 MHz – 146.000 MHzDownlink USB: 435.800 MHz – 435.900 MHz Transponder activated by schedule and remai",
+   "norad": 24278,
+   "tle": "FO-29",
+   "amateur": [
+    145.9,
+    146.0,
+    435.795,
+    435.8,
+    435.9
+   ],
+   "local_down": 435.8,
+   "amsat": 435.8
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "name": "GRBBeta",
+   "freqs": [
+    145.935,
+    436.785
+   ],
+   "note": "145.935 MHz+436.785 MHz(9k6 GFSK/G3RUH) HA2GRB ",
+   "norad": 60237,
+   "tle": "GRBBeta",
+   "amateur": [
+    145.935,
+    436.785
+   ],
+   "local_down": 436.785,
+   "amsat": 436.785
+  },
+  {
+   "page": "live-linear-satellites",
+   "mode": "线性",
+   "name": "JO-97 (JY1Sat)U/v Inverting Analog",
+   "freqs": [
+    145.855,
+    145.875,
+    435.1,
+    435.12
+   ],
+   "note": "Uplink LSB: 435.100 MHz – 435.120 MHzDownlink USB: 145.855 MHz – 145.875 MHz Telemetry inoperative.",
+   "norad": 43803,
+   "tle": "JO-97",
+   "amateur": [
+    145.855,
+    145.875,
+    435.1,
+    435.12
+   ],
+   "local_down": 145.855,
+   "amsat": 145.855
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "name": "LASARsat",
+   "freqs": [
+    436.925
+   ],
+   "note": "436.925 MHz(9k6 GFSK/G3RUH) OK0LSR ",
+   "norad": 62391,
+   "tle": "LASARsat",
+   "amateur": [
+    436.925
+   ],
+   "local_down": 436.925,
+   "amsat": 436.925
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继+图像/SSTV",
+   "name": "Marina",
+   "freqs": [
+    145.925,
+    436.68
+   ],
+   "note": "145.925 MHz+436.680 MHz(9k6 GFSK/G3RUH) OM9MAR ",
+   "norad": 69920,
+   "tle": "MARINA",
+   "amateur": [
+    145.925,
+    436.68
+   ],
+   "local_down": 436.68,
+   "amsat": 436.68
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "name": "NO-44",
+   "freqs": [
+    145.825
+   ],
+   "note": "145.825 MHz(1k2 AFSK/APRS) W3ADO-1 or PCSAT-1 ",
+   "norad": 26931,
+   "tle": "NO-44",
+   "amateur": [
+    145.825
+   ],
+   "local_down": 145.825,
+   "amsat": 145.825
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "PARUS-6U1",
+   "freqs": [
+    145.825,
+    437.195,
+    2402.0
+   ],
+   "note": "145.825 MHz(APRS) 145.825 MHz(APRS) Launched 2026-03-30 11:20 UTC. Currently in testing.APRS 145.825 MHz9k6 GMSK 437.195",
+   "norad": 68456,
+   "tle": "PARUS-6U1",
+   "amateur": [
+    145.825,
+    437.195,
+    2402.0
+   ],
+   "local_down": 437.195,
+   "amsat": 437.195
+  },
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继",
+   "name": "PO-101(Diwata-2)",
+   "freqs": [
+    145.9,
+    437.5
+   ],
+   "note": "437.500 MHz(141.3 Hz CTCSS) 145.900 MHz Seems to be dying: https://x.com/Diwata2PH/status/1905508075702038805/photo/1FM ",
+   "norad": 43678,
+   "tle": "PO-101",
+   "amateur": [
+    145.9,
+    437.5
+   ],
+   "local_down": 145.9,
+   "amsat": 145.9
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS18S(SakhaCube-Cholbon)",
+   "freqs": [
+    437.35
+   ],
+   "note": "437.350 MHz(SSTV Robot36) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 67290,
+   "tle": "SAKHACUBE-CHOLBON",
+   "amateur": [
+    437.35
+   ],
+   "local_down": 437.35,
+   "amsat": 437.35
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS38S(VIZARD-meteo)",
+   "freqs": [
+    437.825
+   ],
+   "note": "437.825 MHz(SSTV Robot36) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 57189,
+   "tle": "RS-38S",
+   "amateur": [
+    437.825
+   ],
+   "local_down": 437.825,
+   "amsat": 437.825
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV+其他模式",
+   "name": "RS40S(UmKA-1)",
+   "freqs": [
+    437.625
+   ],
+   "note": "437.625 MHz(SSTV Robot36) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 57172,
+   "tle": "UmKA 1 (RS40S)",
+   "amateur": [
+    437.625
+   ],
+   "local_down": 437.625,
+   "amsat": 437.625
+  },
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继+图像/SSTV",
+   "name": "RS95S(QMR-KWT-2)",
+   "freqs": [
+    145.92,
+    436.95
+   ],
+   "note": "145.920 MHz(67 Hz CTCSS) 436.950 MHz On during testing. Watch AMSAT-BB for announcements. Also transmits SSTV images.",
+   "norad": 67291,
+   "tle": "RS95S (QMR-KWT-2)",
+   "amateur": [
+    145.92,
+    436.95
+   ],
+   "local_down": 436.95,
+   "amsat": 436.95
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "SO-127(HADES-SA)",
+   "freqs": [
+    436.875
+   ],
+   "note": "436.875 MHzSSDV Received image. SSDV image identifiers: 0 – 255. Flash image identifier: 0.Decoding software.",
+   "norad": 68446,
+   "tle": "HADES-SA (SpinnyONE)",
+   "amateur": [
+    436.875
+   ],
+   "local_down": 436.875,
+   "amsat": 436.875
+  },
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继",
+   "name": "SO-50(SaudiSat-1C)",
+   "freqs": [
+    145.85,
+    436.795
+   ],
+   "note": "145.850 MHz(67 Hz CTCSS) 436.795 MHz Has a 10 minute timer that must be armed before use.Transmit a 2 second carrier wit",
+   "norad": 27607,
+   "tle": "SO-50",
+   "amateur": [
+    145.85,
+    436.795
+   ],
+   "local_down": 436.795,
+   "amsat": 436.795
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继+图像/SSTV",
+   "name": "SONATE-2",
+   "freqs": [
+    145.825,
+    145.88
+   ],
+   "note": "145.825 MHz(1k2 AFSK/APRS) DP0SNX ",
+   "norad": 59112,
+   "tle": "SONATE-2",
+   "amateur": [
+    145.825,
+    145.88
+   ],
+   "local_down": 145.825,
+   "amsat": 145.825
+  },
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继",
+   "name": "TEVEL2-1 thru TEVEL2-9",
+   "freqs": [
+    145.97,
+    436.4
+   ],
+   "note": "145.970 MHz 436.400 MHz Beacon: 436.400 MHz, (9600bps BPSK G3RUH)The following was posted on the AMSAT-BB by the satelli",
+   "norad": 63237,
+   "tle": "TEVEL2-9",
+   "amateur": [
+    145.97,
+    436.4
+   ],
+   "local_down": 436.4,
+   "amsat": 436.4
+  },
+  {
+   "page": "live-linear-satellites",
+   "mode": "线性",
+   "name": "TO-108 (CAS-6)U/v Inverting Analog",
+   "freqs": [
+    145.89,
+    145.91,
+    145.915,
+    145.935,
+    435.27,
+    435.29
+   ],
+   "note": "Uplink LSB: 435.270 MHz – 435.290 MHzDownlink USB: 145.915 MHz – 145.935 MHz Transponder currently intermittent, operati",
+   "norad": 44881,
+   "tle": "TO-108",
+   "amateur": [
+    145.89,
+    145.91,
+    145.915,
+    145.935,
+    435.27,
+    435.29
+   ],
+   "local_down": 145.915,
+   "amsat": 145.915
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "Ten-Koh 2",
+   "freqs": [
+    145.895,
+    145.935,
+    435.86,
+    435.875,
+    435.895,
+    435.915
+   ],
+   "note": "145.895 MHzthrough145.935 MHz 435.875 MHzthrough435.915 MHz From owner on March 19, 2026: “It is clear that the satellit",
+   "norad": 68261,
+   "tle": "Ten-Koh2",
+   "amateur": [
+    145.895,
+    145.935,
+    435.86,
+    435.875,
+    435.895,
+    435.915
+   ],
+   "local_down": 435.875,
+   "amsat": 435.875
+  }
+ ],
+ "no_tle": [
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "name": "AO-129(Erminaz-2U)",
+   "freqs": [
+    435.9
+   ],
+   "note": "435.900 MHz(9k6 GMSK/Special Frame structure) Decoder software."
+  },
+  {
+   "page": "live-linear-satellites",
+   "mode": "线性",
+   "name": "AO-7 Mode AV/a Non-Inverting Analog",
+   "freqs": [
+    29.4,
+    29.5,
+    29.502,
+    145.85,
+    145.95
+   ],
+   "note": "Uplink USB: 145.850 MHz – 145.950 MHzDownlink USB: 29.400 MHz – 29.500 MHz Active only in sunlight. Generally only activ"
+  },
+  {
+   "page": "live-linear-satellites",
+   "mode": "线性",
+   "name": "AO-7 Mode BU/v Inverting Analog",
+   "freqs": [
+    29.502,
+    145.925,
+    145.975,
+    432.125,
+    432.175
+   ],
+   "note": "Uplink LSB: 432.125 MHz – 432.175 MHzDownlink USB: 145.925 MHz – 145.975 MHz Active only in sunlight. Generally only act"
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "BY70-4",
+   "freqs": [
+    437.443
+   ],
+   "note": "437.443 MHz(SSDV 9k6 BPSK) Decoder software."
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "BY70-8FM Transponder",
+   "freqs": [
+    145.95,
+    145.965,
+    435.95
+   ],
+   "note": "435.950 MHz 145.950 MHz Launch TBD.Voice and image: 10.480 GHz.Telemetry: 145.965 MHz"
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CAS-7A",
+   "freqs": [
+    21.245,
+    21.275,
+    21.3125,
+    21.3275,
+    29.435,
+    29.465,
+    145.865,
+    145.895,
+    145.95,
+    435.3575,
+    435.3725,
+    435.385,
+    435.415,
+    435.43,
+    435.455,
+    435.48,
+    10460.0
+   ],
+   "note": " Launch TBD.FM transponder: Uplink 145.950 MHz. Downlink 435.455 MHz.H/t linear transponder: Uplink 21.245 MHz through 2"
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CAS-7CFM transponder",
+   "freqs": [
+    145.9,
+    435.69,
+    435.715
+   ],
+   "note": "145.900 MHz 435.690 MHz Launch TBD.CW beacon: 435.715 MHz."
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CAS-8A",
+   "freqs": [
+    145.805,
+    145.835,
+    435.51,
+    435.54,
+    435.575,
+    435.735,
+    2405.1,
+    2405.3
+   ],
+   "note": " Launch TBD.Linear transponder: Uplink 145.805 MHz through 145.835 MHz. Downlink 435.510 MHz through 435.540 MHz.Image D"
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CAS-8B",
+   "freqs": [
+    145.84,
+    145.87,
+    435.58,
+    435.595,
+    435.625,
+    435.75,
+    2405.1,
+    2405.3
+   ],
+   "note": " Launch TBD.Linear transponder: Uplink 145.840 MHz through 145.870 MHz. Downlink 435.595 MHz through 435.625 MHz.Image D"
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CAS-8C",
+   "freqs": [
+    145.84,
+    145.87,
+    435.585,
+    435.595,
+    435.625,
+    435.775,
+    2405.3
+   ],
+   "note": " Launch TBD.Linear transponder: Uplink 145.840 MHz through 145.870 MHz. Downlink 435.595 MHz through 435.625 MHz.CW Beac"
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CAS-8D",
+   "freqs": [
+    145.91,
+    145.94,
+    435.59,
+    435.665,
+    435.695,
+    435.8,
+    2405.3
+   ],
+   "note": " Launch TBD.Linear transponder: Uplink 145.910 MHz through 145.940 MHz. Downlink 435.665 MHz through 435.695 MHz.CW Beac"
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CRAC-01FM Transponder",
+   "freqs": [
+    145.98,
+    145.995,
+    435.9
+   ],
+   "note": "435.900 MHz 145.980 MHz Launch TBD.Voice and image: 10.455 GHz.Telemetry: 145.995 MHz."
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CSSARCU/v FM",
+   "freqs": [
+    145.985,
+    435.075
+   ],
+   "note": "435.075 MHz 145.985 MHz Chinese Space Station. Installation and activation TBD. Also SSTV, Crew Voice, and Packet Freque"
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "CSSARCV/u FM",
+   "freqs": [
+    145.875,
+    436.51
+   ],
+   "note": "145.875 MHz 436.510 MHz Chinese Space Station. Installation and activation TBD. Also SSTV, Crew Voice, and Packet Freque"
+  },
+  {
+   "page": "live-digipeater-satellites",
+   "mode": "数字中继",
+   "name": "Foresail-1p",
+   "freqs": [
+    437.125
+   ],
+   "note": "437.125 MHz(9k6 GMSK/Skylink) How to use the special Skylink protocol digipeater.Further information about this satellit"
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "INCA-2",
+   "freqs": [
+    145.9,
+    437.125
+   ],
+   "note": "145.900 MHz(9k6 GMSK) 437.125 MHz(9k6 GMSK) Launched April 7, 2026. The Digipeater will be active when the satellite is "
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "JAMX01",
+   "freqs": [
+    435.175
+   ],
+   "note": "435.175 MHz(SSTV Robot36) See AMSAT Status and ARISS ISS Ham Radio Status for current status."
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "PARUS-T2",
+   "freqs": [
+    145.825,
+    145.98,
+    435.25
+   ],
+   "note": "145.980 MHz(67 Hz tone) 435.250 MHz Appears dead. Launched June 23, 2025 at 5:25 p.m. EDT (2125 UTC). APRS on 145.825 MH"
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "REALOP",
+   "freqs": [
+    145.86,
+    145.89,
+    435.75,
+    435.76,
+    435.79
+   ],
+   "note": "145.860 MHzthrough145.890 MHz 435.760 MHzthrough435.790 MHz Launch TBD.Transponder: AMSAT LTM-1, 1200 bps FoxTelem BPSK "
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "RIDU-Sat 1",
+   "freqs": [
+    145.825,
+    145.925
+   ],
+   "note": "145.825 MHz 145.825 MHz Appears dead. Launched June 23, 2025 at 5:25 p.m. EDT (2125 UTC). Telemetry on 145.925 MHz. APRS"
+  },
+  {
+   "page": "live-linear-satellites",
+   "mode": "线性",
+   "name": "RS-44V/u Inverting Analog",
+   "freqs": [
+    145.935,
+    145.995,
+    435.605,
+    435.61,
+    435.67
+   ],
+   "note": "Uplink LSB: 145.935 MHz – 145.995 MHzDownlink USB: 435.610 MHz – 435.670 MHz CW Beacon 435.605 MHz."
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS59S(Horizon)",
+   "freqs": [
+    435.431
+   ],
+   "note": "435.431 MHz(SSDV 9k6 GFSK/Geoscan) Received image. GFSK 9k6 (Geoscan protocol).Watch “Satellites for Hams…!!!” and the L"
+  },
+  {
+   "page": "image-transmitting-satellites",
+   "mode": "图像/SSTV",
+   "name": "RS66S(HyperView-1G)",
+   "freqs": [
+    436.54
+   ],
+   "note": "436.540 MHz(SSDV 2k4 GMSK) Received image. Watch “Satellites for Hams…!!!” and the Libre Space Community for info."
+  },
+  {
+   "page": "upcoming-satellites",
+   "mode": "待入轨",
+   "name": "UNNE-1B(HADES-E2)",
+   "freqs": [
+    145.925,
+    436.888
+   ],
+   "note": "145.925 MHz 436.888 MHz 145.925 MHz Modes: FM voice (without subtone) and FSK 200 bps, AFSK, AX.25, APRS 1200 / 2400 bps"
+  }
+ ],
+ "non_amateur": [
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "name": "BALKAN-1",
+   "freqs": [
+    401.36
+   ],
+   "note": "401.360 MHz(Music) Transmits “Ode To Joy”. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 62611,
+   "tle": "BALKAN-1"
+  },
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "name": "EMISAR",
+   "freqs": [
+    401.334
+   ],
+   "note": "401.334 MHz(Music) Transmits “Ode To Joy”. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 68427,
+   "tle": "EMISAR"
+  },
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "name": "Flamingo-1",
+   "freqs": [
+    401.05
+   ],
+   "note": "401.050 MHz(Music) Transmits “Ode To Joy”. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 67391,
+   "tle": "FLAMINGO-1"
+  },
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "name": "OPTISAT",
+   "freqs": [
+    400.3575
+   ],
+   "note": "400.3575 MHz(Music) Transmits “Ode To Joy”. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 68418,
+   "tle": "OPTISAT"
+  },
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "name": "OTP-2",
+   "freqs": [
+    400.5
+   ],
+   "note": "400.500 MHz(Music) Transmits the “Kerbal Space Program” theme. Watch “Satellites for Hams…!!!” and the Libre Space Commu",
+   "norad": 63235,
+   "tle": "OTP-2"
+  },
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "name": "Out of the Box",
+   "freqs": [
+    402.36
+   ],
+   "note": "402.360 MHz(Music) Transmits “Ode To Joy”. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 68428,
+   "tle": "OUT OF THE BOX (OOTB)"
+  },
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "name": "Replicator-2",
+   "freqs": [
+    400.5
+   ],
+   "note": "400.500 MHz(Music) Transmits a simplified “Crazy Frog” beacon every 3 minutes.",
+   "norad": 69927,
+   "tle": "REPLICATOR 2"
+  },
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "name": "T.MicroSat-1",
+   "freqs": [
+    401.025
+   ],
+   "note": "401.025 MHz(Music) Transmits “Ode To Joy”. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 66766,
+   "tle": "T.MICROSAT-1"
+  },
+  {
+   "page": "live-miscellaneous-mode-satellites",
+   "mode": "其他模式",
+   "name": "T.MicroSat-2",
+   "freqs": [
+    401.025
+   ],
+   "note": "401.025 MHz(Music) Transmits “Ode To Joy”. Watch “Satellites for Hams…!!!” and the Libre Space Community for info.",
+   "norad": 68433,
+   "tle": "T.MICROSAT-2"
+  }
+ ],
+ "ambiguous": [
+  {
+   "page": "live-fm-satellites",
+   "mode": "FM 中继+数字中继+图像/SSTV",
+   "name": "ISS",
+   "freqs": [
+    145.8,
+    145.825,
+    145.99,
+    437.8
+   ],
+   "note": "145.990 MHz(67 Hz CTCSS) 437.800 MHz See AMSAT Status and ARISS ISS Ham Radio Status for this FM Repeater status.For oth",
+   "why": "别名对上了 9 个 NORAD"
+  }
+ ]
+}

@@ -1,0 +1,118 @@
+208 INFO: PyInstaller: 6.22.2, contrib hooks: 2026.6
+208 INFO: Python: 3.13.14
+233 INFO: Platform: Windows-11-10.0.26300-SP0
+233 INFO: Python environment: C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0
+236 INFO: Removing temporary files and cleaning cache in C:\Users\13766\AppData\Local\pyinstaller
+246 INFO: Module search paths (PYTHONPATH):
+['C:\\Users\\13766\\Documents\\deepseek-harness\\default-workspace\\多普勒\\PC工具\\多普勒工具',
+ 'C:\\python_patch',
+ 'C:\\Program '
+ 'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\python313.zip',
+ 'C:\\Program '
+ 'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\DLLs',
+ 'C:\\Program '
+ 'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\Lib',
+ 'C:\\Program '
+ 'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0',
+ 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages',
+ 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\win32',
+ 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\win32\\lib',
+ 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\pythonwin',
+ 'C:\\Program '
+ 'Files\\WindowsApps\\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\\Lib\\site-packages',
+ 'C:\\Users\\13766\\Documents\\deepseek-harness\\default-workspace\\多普勒\\PC工具\\多普勒工具']
+852 INFO: Appending 'datas' from .spec
+853 INFO: checking Analysis
+853 INFO: Building Analysis because Analysis-00.toc is non existent
+853 INFO: Looking for Python shared library...
+853 INFO: Using Python shared library: C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.13_3.13.3824.0_x64__qbz5n2kfra8p0\python313.dll
+853 INFO: Running Analysis Analysis-00.toc
+853 INFO: Target bytecode optimization level: 0
+853 INFO: Initializing module dependency graph...
+856 INFO: Initializing module graph hook caches...
+909 INFO: Analyzing modules for base_library.zip ...
+1801 INFO: Processing standard module hook 'hook-math.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+1838 INFO: Processing standard module hook 'hook-encodings.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+2665 INFO: Processing standard module hook 'hook-heapq.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+3638 INFO: Processing standard module hook 'hook-pickle.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+4776 INFO: Caching module dependency graph...
+4812 INFO: Analyzing C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\PC工具\多普勒工具\doppler_tool.py
+4913 INFO: Processing pre-find-module-path hook 'hook-tkinter.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_find_module_path'
+4915 INFO: TclTkInfo: initializing cached Tcl/Tk info...
+5315 INFO: Processing standard module hook 'hook-_tkinter.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+5397 INFO: Processing standard module hook 'hook-numpy.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+5773 INFO: Processing pre-safe-import-module hook 'hook-typing_extensions.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+5774 INFO: SetuptoolsInfo: initializing cached setuptools info...
+6650 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+6823 INFO: Processing standard module hook 'hook-xml.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+7056 INFO: Processing standard module hook 'hook-sysconfig.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+7065 INFO: Processing standard module hook 'hook-_ctypes.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+7620 INFO: Processing standard module hook 'hook-platform.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+7831 INFO: Processing standard module hook 'hook-webbrowser.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+8837 INFO: Processing standard module hook 'hook-difflib.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+9176 INFO: Processing standard module hook 'hook-clr.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\pythonnet\\_pyinstaller'
+9266 INFO: Processing standard module hook 'hook-clr_loader.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+9416 INFO: Processing standard module hook 'hook-pycparser.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+9536 INFO: Processing standard module hook 'hook-setuptools.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+9548 INFO: Processing pre-safe-import-module hook 'hook-distutils.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9573 INFO: Processing pre-safe-import-module hook 'hook-jaraco.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9573 INFO: Setuptools: 'jaraco' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.jaraco'!
+9582 INFO: Processing pre-safe-import-module hook 'hook-more_itertools.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9583 INFO: Setuptools: 'more_itertools' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.more_itertools'!
+9722 INFO: Processing standard module hook 'hook-_osx_support.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+9734 INFO: Processing pre-safe-import-module hook 'hook-packaging.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9944 INFO: Processing standard module hook 'hook-setuptools._vendor.jaraco.text.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+9946 INFO: Processing pre-safe-import-module hook 'hook-importlib_resources.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9956 INFO: Processing pre-safe-import-module hook 'hook-backports.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+9957 INFO: Setuptools: 'backports' appears to be a full setuptools-vendored copy - creating alias to 'setuptools._vendor.backports'!
+10746 INFO: Processing pre-safe-import-module hook 'hook-tomli.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+10747 INFO: Setuptools: 'tomli' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.tomli'!
+11170 INFO: Processing pre-safe-import-module hook 'hook-wheel.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\pre_safe_import_module'
+11170 INFO: Setuptools: 'wheel' appears to be a setuptools-vendored copy - creating alias to 'setuptools._vendor.wheel'!
+11722 INFO: Processing standard module hook 'hook-xml.etree.cElementTree.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+12422 INFO: Processing standard module hook 'hook-psutil.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+12760 INFO: Processing standard module hook 'hook-charset_normalizer.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\_pyinstaller_hooks_contrib\\stdhooks'
+13309 INFO: Processing standard module hook 'hook-PIL.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+13401 INFO: Processing standard module hook 'hook-PIL.Image.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+13933 INFO: Processing standard module hook 'hook-PIL.ImageFilter.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+14114 INFO: Processing module hooks (post-graph stage)...
+14120 WARNING: Hidden import "pycparser.lextab" not found!
+14120 WARNING: Hidden import "pycparser.yacctab" not found!
+14365 INFO: Processing standard module hook 'hook-PIL.SpiderImagePlugin.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+14464 INFO: Processing standard module hook 'hook-_tkinter.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks'
+14475 INFO: Performing binary vs. data reclassification (1043 entries)
+14850 INFO: Looking for ctypes DLLs
+14892 WARNING: Ignoring /System/Library/Frameworks/IOKit.framework/IOKit imported from C:\Users\13766\AppData\Local\Packages\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\LocalCache\local-packages\Python313\site-packages\serial\tools\list_ports_osx.py - only basenames are supported with ctypes imports!
+14892 WARNING: Ignoring /System/Library/Frameworks/CoreFoundation.framework/CoreFoundation imported from C:\Users\13766\AppData\Local\Packages\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\LocalCache\local-packages\Python313\site-packages\serial\tools\list_ports_osx.py - only basenames are supported with ctypes imports!
+14922 INFO: Analyzing run-time hooks ...
+14924 INFO: Including run-time hook 'pyi_rth_inspect.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\rthooks'
+14927 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\rthooks'
+14930 INFO: Including run-time hook 'pyi_rth_setuptools.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\rthooks'
+14932 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\rthooks'
+14934 INFO: Including run-time hook 'pyi_rth__tkinter.py' from 'C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\PyInstaller\\hooks\\rthooks'
+14959 INFO: Creating base_library.zip...
+14975 INFO: Looking for dynamic libraries
+15764 INFO: Extra DLL search directories (AddDllDirectory): ['C:\\Users\\13766\\AppData\\Local\\Packages\\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\\LocalCache\\local-packages\\Python313\\site-packages\\numpy.libs']
+15764 INFO: Extra DLL search directories (PATH): []
+16961 INFO: Warnings written to C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\PC工具\多普勒工具\OUT\build\F4HWN-Doppler-Tool\warn-F4HWN-Doppler-Tool.txt
+17010 INFO: Graph cross-reference written to C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\PC工具\多普勒工具\OUT\build\F4HWN-Doppler-Tool\xref-F4HWN-Doppler-Tool.html
+17058 INFO: checking PYZ
+17058 INFO: Building PYZ because PYZ-00.toc is non existent
+17058 INFO: Building PYZ (ZlibArchive) C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\PC工具\多普勒工具\OUT\build\F4HWN-Doppler-Tool\PYZ-00.pyz
+17739 INFO: Building PYZ (ZlibArchive) C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\PC工具\多普勒工具\OUT\build\F4HWN-Doppler-Tool\PYZ-00.pyz completed successfully.
+17772 INFO: checking PKG
+17772 INFO: Building PKG because PKG-00.toc is non existent
+17772 INFO: Building PKG (CArchive) F4HWN-Doppler-Tool.pkg
+24807 INFO: Building PKG (CArchive) F4HWN-Doppler-Tool.pkg completed successfully.
+24825 INFO: Bootloader C:\Users\13766\AppData\Local\Packages\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\LocalCache\local-packages\Python313\site-packages\PyInstaller\bootloader\Windows-64bit-intel\runw.exe
+24825 INFO: checking EXE
+24825 INFO: Building EXE because EXE-00.toc is non existent
+24825 INFO: Building EXE from EXE-00.toc
+24826 INFO: Copying bootloader EXE to C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\PC工具\多普勒工具\OUT\dist\F4HWN-Doppler-Tool.exe
+24836 INFO: Copying icon to EXE
+25075 INFO: Copying 0 resources to EXE
+25075 INFO: Embedding manifest in EXE
+25275 INFO: Appending PKG archive to EXE
+25297 INFO: Fixing EXE headers
+25436 INFO: Building EXE from EXE-00.toc completed successfully.
+25456 INFO: Build complete! The results are available in: C:\Users\13766\Documents\deepseek-harness\default-workspace\多普勒\PC工具\多普勒工具\OUT\dist

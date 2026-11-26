@@ -1,71 +1,17 @@
-# 固件与安卓都在本仓之外：
-#   固件源码/ 是另一个仓库；安卓 App 在 <workspace>/doppler-ng/（不在本仓、
-#   也不能搬进来 —— Gradle test worker 在非 ASCII 路径下整包 ClassNotFound）
-固件源码/
-
-# 本机临时目录
-_tmp_gfw/
-PC工具/.gtmp/
-# 20261031 整理：原先散在工作区根的 .gtmp 已并入这里，日志/转储/反汇编都在里面
-临时/
-# 20261031 整理：172 MB 的整仓 tar 备份，留档但不进库
-_备份/
-
-# PC 工具的本机状态与缓存
-#   doppler_tool.json 是操作员自己的经纬度/串口配置
-#   tle_cache.json 每次联网刷新都会变，属于缓存不是数据
-PC工具/多普勒工具/doppler_tool.json
-PC工具/多普勒工具/tle_cache.json
-#   但 _sdp4_truth.* 是 SGP4 比对的基准真值表，必须进库
+# 构建产物与本地状态：可重建，不进库（源码与交付件必须进库）
+.tmp/
 __pycache__/
-.DS_Store
-
-# 可由源码重新产出的大件，不进库（小的 .bin 烧写件仍然进库，见下）
-交付/**/*.apk
-verify/*.png
-# reverse/ 里的分析脚本要留，只有被逆向的原始 APK 不进库
-reverse/look4sat.apk
-
-# 我自己调试时 dump 的界面树，不是项目产物
-_ui_dump.txt
-
-# PC 工具跑起来自己落的本机产物，既不是数据也不是代码
-#   logs/ 是每次连真机的运行日志
-#   celestrak_down.flag 记录"这个源刚才挂了"，属运行时状态
-#   table_backup.bin 是从电台读回来的表转储，随时能再读一遍
-PC工具/多普勒工具/logs/
-PC工具/多普勒工具/celestrak_down.flag
-PC工具/多普勒工具/table_backup.bin
-verify/bridge.log
-
-# Look4Sat 路线已搁置，反编译出的 824 KB 混淆 java 是派生产物；
-# 分析脚本（reverse/*.py）和结论（文档/历史/外部参考-Look4Sat.md）都留着
-reverse/look4sat-decompiled/
-tests/sim/out/
-# 20261112 推 GitHub 前清理：以下都是本机产物，不进库
-look4sat.apk
-verify/*
-# verify/README.md 是已在库里的说明，保留可见
-!verify/README.md
-_amsat_raw/
-_audit/
-_shots/
-APP截图.png
-IMG_1311.png
-PC工具/多普勒工具/OUT/
-PC工具/多普勒工具/_*.png
-PC工具/多普勒工具/_d3/
-# tools/ 里只有两个生成脚本是源码（allowlist.py / build_amateur_allow.py），
-# 审计转储（_amsat_audit.json 491 KB、_amsat_audit.md 129 KB）是 _amsat_raw 的派生物
-tools/_*
-# 20261112：逆向第三方 APK 的脚本与产物，不进库（文件保留在磁盘）
-reverse/l4s_decompile.py
-reverse/l4s_xref.out
-
-# 20261113：本机产物，不进库
-#   OUT/ 是 PyInstaller 的 --workpath/--distpath 加 smoke 备份
-#   repo.json 是 gh api 拉下来的仓库元数据
-#   CON 是 Windows 设备名，`>CON` 这类重定向在 MSYS 下误建的空文件
-OUT/
-repo.json
-CON
+*.pyc
+.gobj/
+firmware/build/
+app/build/
+app/.gradle/
+app/.idea/
+pctool/app/OUT/
+pctool/app/logs/
+pctool/app/doppler_tool.json
+pctool/app/tle_cache.json
+node_modules/
+shared/devloop/evidence/*/
+shared/devloop/.locks/
+# archive/ 是历史保真区：里面的东西一律进库，不受上面规则影响（.gitignore 无法反向取消子目录，故 archive 内不放可重建产物）
