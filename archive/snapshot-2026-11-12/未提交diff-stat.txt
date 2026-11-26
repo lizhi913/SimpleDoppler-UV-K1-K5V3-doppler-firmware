@@ -1,0 +1,28 @@
+ AGENTS.md                                          |   21 +-
+ .../CheckSgp4.kt"                                  |    4 +-
+ .../F4HWN-Doppler-Tool.spec"                       |    5 +-
+ .../clear_table.py"                                |    5 +-
+ .../doppler_core.py"                               |    2 +
+ .../doppler_tool.py"                               |  758 +++++++++----
+ .../gen_sat_freq.py"                               |  343 +++++-
+ .../refresh_tle.py"                                |   39 +-
+ .../sat_freq.py"                                   |  289 ++++-
+ .../verify_all.sh"                                 |   44 +-
+ .../verify_crc.py"                                 |   19 +-
+ .../verify_data.py"                                |  130 ++-
+ .../verify_layout.py"                              |  167 ++-
+ .../verify_link_ask.py"                            |    6 +-
+ .../verify_sgp4.sh"                                |    2 +-
+ .../verify_table_fit.py"                           |   70 +-
+ .../verify_three_way.py"                           |  122 +-
+ ...203-\345\215\225\346\226\207\344\273\266exe.md" |    3 +
+ tests/sim/README.md                                |   13 +-
+ tests/sim/include/sim.h                            |    1 +
+ tests/sim/negctl.sh                                |   91 +-
+ tests/sim/src/sim_hw.c                             |   76 ++
+ tests/sim/src/sim_main.c                           |  513 +++++++++
+ "\344\272\244\344\273\230/README.md"               |    4 +-
+ "\344\272\244\344\273\230/f4hwn.sstv.doppler.bin"  |  Bin 106660 -> 106772 bytes
+ "\346\225\260\346\215\256/sat_freq.json"           | 1178 +++++++++++++++++---
+ ...\271\347\233\256\344\272\244\346\216\245-39.md" |  151 ---
+ 27 files changed, 3321 insertions(+), 735 deletions(-)

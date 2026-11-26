@@ -1,0 +1,7 @@
+*.sh text eol=lf
+# 本机多普勒构建脚本：.gfw.py / .warncheck.py 由 Git Bash 调用，
+# 且会用 text=True 读写中间文件，行尾混了会让 diff 出现整文件级假变化。
+*.py text eol=lf
+*.bin binary
+*.elf binary
+*.map binary

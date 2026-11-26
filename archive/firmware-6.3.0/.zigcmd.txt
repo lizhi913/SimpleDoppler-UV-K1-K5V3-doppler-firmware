@@ -1,0 +1,1 @@
+-DPY32F071x8 -DUSE_FULL_LL_DRIVER -DALERT_TOT=10 -DSQL_TONE=550 -DPRINTF_INCLUDE_CONFIG_H | -IApp -IApp/usb -IApp/external/CMSIS_5/Device/ARM/ARMCM0/Include -IMiddlewares/CherryUSB/core -IMiddlewares/CherryUSB/common -IMiddlewares/CherryUSB/class/cdc -ICore/Inc -IDrivers/CMSIS/Device/PY32F071/Include -IDrivers/CMSIS/Include -IDrivers/PY32F071_HAL_Driver/Inc -IApp/external/printf
