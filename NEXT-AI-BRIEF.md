@@ -18,8 +18,10 @@ UV-K5 对讲机上的「多普勒」功能：卫星过境（AOS＝卫星升起�
 
 ## 2 现在的事实状态
 
-- 分支 `exp/paste-63-doppler`，HEAD `8652409`（工作区有未提交的文档改动，见第 10 节）。
-- 闸门 `bash gate.sh` 实测 `RC=0` 全绿，产物 `shared/devloop/evidence/gate-2026-11-28_130853/`。数字：固件编译 rc=0；仿真 125 检查 / fail=0 / skip=1；负控（故意改坏必须被抓）抓 6 条；PC 校验 14 层 / OK=11 / 告警=2 / 跳过=1；App 205 用例 / fail=0 / skip=4 / APK 18,625,050 B。
+- 分支 `exp/paste-63-doppler`，HEAD `c90029e`（文档体检已提交；工作区可能只剩 `shared/devloop/evidence/` 下的运行日志与截图，属生成物）。
+- 闸门 `bash gate.sh` 实测 `RC=0` 全绿，最新产物 `shared/devloop/evidence/gate-2026-11-28_133229/`，`summary.tsv` 末行就是整轮退出码（`0  整轮退出码  通过  rc=0`）。数字：固件编译 rc=0 / bin 127,462 B；仿真 125 检查 fail=0 skip=1；负控被抓 6 条；PC 14 层 OK=11 告警=2 跳过=1；App 205 用例 fail=0 skip=4、APK 18,625,050 B；已知跳过 6 条全部对上证据。
+- 文档体检（2026-11-28）：根目录六份、`shared/` 十份、`pctool/app` 三份中文手册已逐条按证据重写并提交；三条历史错误结论（沙箱不能编 / doppler.c 差 2,526 行 / negctl 写死 6.3）在各文档里只以「已推翻」形式出现。
+- 修掉的真 bug：`pctool/app/refresh_tle.py --check` 之前必崩（缓存坏行喂给 `period_min()` 抛 `ValueError`，traceback 落 `:130`），现返回 0；`--only`/`--skip` 也认空格形式。守卫 `pctool/verify/verify_tle_check.py`（含反控记录）。
 - 固件产物 `firmware/build/Fusion/f4hwn.fusion.bin` 127,462 B；FLASH 117,368 B（97.13%）、RAM 13,600 B（83.01%）。
 - **构建不可复现**：同一份源码两次编译 md5 不同（`9e01e6d1…` 与 `3fd72a76…`，字节数相同）。别拿 md5 当版本号，用 commit hash。
 - push 被挡：`archive/snapshot-2026-11-12/多普勒-快照.tar.gz` 236,934,219 B 超 GitHub 100 MB 上限（GH001）。操作员说 GitHub 先不管；补丁在 `.tmp/patches/0001..0011`（88 K）。
@@ -103,7 +105,7 @@ UV-K5 对讲机上的「多普勒」功能：卫星过境（AOS＝卫星升起�
 
 ## 10 交接时现场状态（重要）
 
-- 三个子代理正在改文档，**工作区未提交**：`AGENTS.md`、`HANDOFF.md`、`README.md`、`CREDITS.md`、`DELETED.md` 已被修改；`shared/`、`pctool/app/*.md` 可能随后出现改动。
-- 接手的第一个动作：`git status --porcelain` 和 `git diff --stat`，看清楚哪些是文档改动再决定提交或丢弃；**别直接 `git checkout .`**。
-- `shared/devloop/evidence/` 里有若干未跟踪的 `*.log`/`*.out`（闸门与 App 验证的日志），可保留作证据，也可按需清理。
-- 上一轮 lead 不写代码、不做长验收，只派活与裁决；建议下一个 AI 沿用这个角色分工（子代理：eng-fw 改固件、eng-pc 改 PC、eng-app2 改 App、eng-sim 改仿真、eng-doc 改文档）。
+- 三路文档体检（根目录六份 / `shared` 十份 / `pctool/app` 三份手册）已全部提交：`1cabfcc`、`07baac3`、`c01258c`、`d94578a`、`c90029e`。**现在可以直接交接**。
+- 工作区可能残留 `shared/devloop/evidence/` 下的 `gate-*` 目录、`*.log`、截图与 `sim-report.html`（闸门与仿真的生成物），保留作证据即可，不必提交也不必修。
+- 接手的第一个动作：`git status --porcelain` + `git log --oneline -5`，确认 HEAD 是否又有人动过；**别直接 `git checkout .`**。
+- 角色分工建议沿用：主 agent 只派活与裁决，子代理分头改（eng-fw 固件、eng-pc PC 工具、eng-app App、eng-sim 仿真、eng-doc 文档）。派子代理时在任务书写明思考档位，机械活给 low，禁止 max（AGENTS.md 第 7 节）。
