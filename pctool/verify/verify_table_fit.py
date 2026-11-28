@@ -234,6 +234,59 @@ def check_capacity():
     (ok if not errs else bad)(
         "validate_table 认可这张表" if not errs else f"validate_table 报错：{errs[:3]}")
 
+    # 4b. 变异测试：validate_table 的每条判据都必须真的会响（v7.0.0 表项自检的 PC 半边）。
+    #     放在这里是因为 hand 上正好有一张刚构出来的真表，省掉重排一遍过境的十几秒。
+    hdr("变异：把真表坏一个字段，validate_table 必须当场拒")
+    base = bytes(table)
+    muts = []
+
+    def poke(off, val, width):
+        def f(b):
+            b[off:off + width] = (val & ((1 << (8 * width)) - 1)).to_bytes(width, "little")
+        return f
+
+    def clr_name(b):
+        b[core.DPH_HDR:core.DPH_HDR + 16] = b"\x00" * 16
+
+    def trunc(b):
+        del b[len(b) - 200:]
+
+    E = core.DPH_HDR          # 条目 1 的起点（表头 16 B 之后）
+    muts.append(("表头 magic 改 1 字节", poke(0, 0x00, 1)))
+    muts.append(("表格式版本改成 7", poke(4, 7, 1)))
+    muts.append(("表头长度改成 20", poke(6, 20, 2)))
+    muts.append(("条目数改成 0", poke(5, 0, 1)))
+    muts.append(("条目数改成 103（超 DPH_PASS_MAX）", poke(5, 103, 1)))
+    muts.append(("样点区起点挪 0x1000",
+                 poke(8, core.TABLE_START + core.DPH_SAMPLE_OFF + 0x1000, 4)))
+    muts.append(("条目 1 名字清空", clr_name))
+    muts.append(("条目 1 下行频率改成 0", poke(E + 16, 0, 4)))
+    muts.append(("条目 1 样点地址落进表头区", poke(E + 20, core.TABLE_START + 0x800, 4)))
+    # 注意：pts 上界 20000 其实是够不着的（20000*8=160000 > 64 KiB，先被"样点越界"抓住），
+    # 真正独立起作用的是下界 pts>=2；所以这两条各留一个变异（0xFFFF 走跨度判据，1 走点数判据）。
+    muts.append(("条目 1 采样点 0xFFFF（跨出 64 KiB）", poke(E + 32, 0xFFFF, 2)))
+    muts.append(("条目 1 采样点只有 1 个（<2，且跨度不越界）", poke(E + 32, 1, 2)))
+    muts.append(("条目 1 采样间隔 1000 ms（比固件下限还密）", poke(E + 34, 1000, 2)))
+    muts.append(("条目 1 时长 5000 s", poke(E + 30, 5000, 2)))
+    muts.append(("条目 1 最高仰角 91°", poke(E + 39, 91, 1)))
+    muts.append(("表尾截掉 200 B（最后一个样点没写全）", trunc))
+
+    for label, fn in muts:
+        b = bytearray(base)
+        fn(b)
+        errs_m = core.validate_table(bytes(b))
+        (ok if errs_m else bad)(
+            f"{label} → 拒收：{errs_m[0]}" if errs_m else
+            f"{label} 竟然被 validate_table 放行（这条判据是假的）")
+
+    # 已知边界：样点内容（方位角/多普勒）不在 PC 结构校验范围内。把内容改脏，
+    # validate_table 依旧放行——这里写成"预期放行"，是为了防止后人把结构校验
+    # 误当成内容校验（固件侧的 dph_entry_valid 同样只看结构）。
+    b = bytearray(base)
+    b[core.DPH_SAMPLE_OFF + 6] ^= 0xFF
+    (ok if not core.validate_table(bytes(b)) else bad)(
+        "样点内容改 1 字节仍放行（PC 只做结构校验，内容完整性靠写后回读比对）")
+
     want = core.DPH_REGION // core.DPH_SECTOR
     plan = core.erase_plan(len(table))
     (ok if len(plan) == want else bad)(

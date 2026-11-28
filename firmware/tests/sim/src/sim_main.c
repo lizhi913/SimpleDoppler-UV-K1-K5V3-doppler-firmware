@@ -1235,18 +1235,19 @@ static void scenario_s7(const char *table)
     printf("# 开跑时芯片 = %u（表频点 %u + 首样点）\n",
            (unsigned)f_run_start, (unsigned)e->freq10);
 
-    /* 步进与带宽两格常驻（v7 版面表：doppler_layout.h:27 {1,0,2,126,31,"ST $*s"}、
-     * :29 {1,0,2,126,38,"BW $-"}）—— font 0、右对齐到 x=126，两行分别是 y=31 / y=38，
-     * 字高 5 + 1 行距。最坏 "ST 1000" 7 字符 ×4 px = 28 → 98..126；
-     * "BW 25k" 6 字符 ×4 = 24 → 102..126。窗口按 90..127 放宽。 */
+    /* 步进与带宽两格常驻（v6.3 版面表：doppler_layout.h:35 {1,0,0,114,38,"$*s"}、
+     * :36 {1,0,0,7,20,"BW $-"}）—— font 0、左对齐，步进起点 x=114、带宽起点 x=7，
+     * 两行分别是 y=38 / y=20，字高 5 + 1 行距。最坏 "1000s" 5 字符 ×4 px = 20 → 114..133；
+     * "BW 25k" 6 字符 ×4 = 24 → 7..30。窗口取 110..127(y38..43) 与 5..32(y20..25)，
+     * 两窗 x 区间不相交，任一条掉字都会单独变红。 */
     {
         UI_DisplayDoppler();
-        uint32_t step_px = count_pixels(90, 127, 31, 36);
-        uint32_t bw_px   = count_pixels(90, 127, 38, 43);
+        uint32_t step_px = count_pixels(110, 127, 38, 43);
+        uint32_t bw_px   = count_pixels(5, 32, 20, 25);
 
-        printf("# 步进那格的像素数 = %lu（x90..127 y31..36）\n",
+        printf("# 步进那格的像素数 = %lu（x110..127 y38..43）\n",
                (unsigned long)step_px);
-        printf("# 带宽那格的像素数 = %lu（x90..127 y38..43）\n",
+        printf("# 带宽那格的像素数 = %lu（x5..32 y20..25）\n",
                (unsigned long)bw_px);
         check(step_px > 0u,
               "跟踪页一进来就印出步进（E9：常驻，不再 3 秒闪现）");
@@ -1889,11 +1890,17 @@ static int first_lit_col(uint8_t x0, uint8_t x1, uint8_t y0, uint8_t y1)
 static void s12_z(const char *want, const char *what)
 {
     int col;
-    int exp = 127 - 4 * (int)strlen(want);
+    /* s12 全程在 READY 页（phase=1 → DPH_DrawPage(0)），不是 RUN 页：
+     * v6.3 版面 READY 页的 $Z 在 doppler_layout.h:10 {0,0,2,85,21,"$Z"}，
+     * font 0（tiny，字宽 4 px）、右对齐到 x=85，占 y 21..25。 */
+    int exp = 85 - 4 * (int)strlen(want);
 
     memset(gFrameBuffer, 0, sizeof(gFrameBuffer));
     UI_DisplayDoppler();
-    col = first_lit_col(88, 127, 21, 28);
+    /* 窗口左界 56：最坏 6 字符 "T141.3" 起点 61；同一行左边的 TX 串最远到 x=51
+     * （"TX 145.800.0" 12 字符 ×4 = 48，从 x=3 起），取 56 两者都不碰，
+     * 仍是逐列比对精确起点。y 只取 $Z 的 21..25 五行。 */
+    col = first_lit_col(56, 127, 21, 25);
     printf("# %s：$Z 起点 = %d（\"%s\" → 期望 %d）\n", what, col, want, exp);
     check(col == exp, what);
 }
@@ -1981,6 +1988,84 @@ static void scenario_s12(const char *table)
     s12_z("T67.0", "第 4 下回到 T67.0（4 项环闭合，没有第 5 站）");
 }
 
+/* ---------------- s13：坏表（v7.0.0 表项自检） ----------------
+ * 判据在 doppler.c dph_entry_valid()：freq10 / data_off / pts 跨度任一越界 → 整表按空表处理。
+ * 这一场证明四件事：
+ *   a) 好表 → 就绪页（自检不误杀）；
+ *   b) 只坏一个字段（freq10=0 / data_off 指进表头区 / pts 取满 0xFFFF）→ 空表页，
+ *      且不产生新的调谐事件（坏项没把电台带走）；
+ *   c) 换回好表 → 又回就绪页（自检不是"永远拒"）。
+ * 为什么直接在闪存副本上改字段：与 s12 同理，data/table_sim.bin 是 s1..s12 的共同基线。 */
+static void s13_set(uint32_t freq10, uint32_t data_off, uint16_t pts)
+{
+    sim_entry_t *fp = (sim_entry_t *)(sim_flash_ptr() + DPH_BASE_ADDR + DPH_HDR_SIZE);
+
+    fp[0].freq10   = freq10;
+    fp[0].data_off = data_off;
+    fp[0].pts      = pts;
+}
+
+static void s13_bad(const char *table, const sim_entry_t *e, const char *what,
+                    uint32_t freq10, uint32_t data_off, uint16_t pts)
+{
+    uint32_t rx_before;
+    char     msg[160];
+
+    sim_mark(what);
+    s13_set(freq10, data_off, pts);
+    DOPPLER_ReloadTable();
+    rx_before = count_kind(EV_RX_FREQ);
+
+    printf("# %s：phase = %u（4=EMPTY）  freq10=%u data_off=0x%X pts=%u\n",
+           what, (unsigned)DPH_PhaseGet(), (unsigned)freq10,
+           (unsigned)data_off, (unsigned)pts);
+    snprintf(msg, sizeof(msg), "%s → 整表按空表处理（phase=EMPTY）", what);
+    check(DPH_PhaseGet() == DPH_PHASE_EMPTY, msg);
+
+    key_tap(KEY_DOWN);
+    key_tap(KEY_UP);
+    snprintf(msg, sizeof(msg), "%s：空表页按上下键不调谐（无新 EV_RX_FREQ）", what);
+    check(count_kind(EV_RX_FREQ) == rx_before, msg);
+
+    /* 换回好表：下一段要用，也顺手当"自检不是永远拒"的正控。 */
+    if (!sim_flash_load(table, DPH_BASE_ADDR, 0x00010000u))
+    {
+        fail("s13 换回好表失败");
+        return;
+    }
+    DOPPLER_ReloadTable();
+    (void)e;
+}
+
+static void scenario_s13(const char *table)
+{
+    const sim_entry_t *e;
+
+    sim_note("S13 坏表：表项自检（v7.0.0 守卫）——坏一个字段就整表拒收");
+    e = prepare(table, OUTPUT_POWER_LOW1);
+    if (e == NULL)
+    {
+        fail("s13 需要表镜像");
+        return;
+    }
+
+    sim_mark("好表（正控）");
+    DOPPLER_Start();
+    printf("# 好表 phase = %u（1=READY）\n", (unsigned)DPH_PhaseGet());
+    check(DPH_PhaseGet() == DPH_PHASE_READY, "好表 → 就绪页（自检不误杀）");
+
+    /* b1) pts 取满：span = 65535*8 远超 64 KiB 表区。 */
+    s13_bad(table, e, "pts=0xFFFF", e->freq10, e->data_off, 0xFFFFu);
+    /* b2) data_off 指进表头区：base+0x0800 在 SAMPLE_OFF(0x1000) 之前。 */
+    s13_bad(table, e, "data_off 指进表头区", e->freq10, DPH_BASE_ADDR + 0x0800u, e->pts);
+    /* b3) freq10 = 0：没有频点的表项没有意义，也不许把电台调到 0。 */
+    s13_bad(table, e, "freq10=0", 0u, e->data_off, e->pts);
+
+    sim_mark("换回好表（自检不是永远拒）");
+    printf("# 复原后 phase = %u（1=READY）\n", (unsigned)DPH_PhaseGet());
+    check(DPH_PhaseGet() == DPH_PHASE_READY, "坏表换回好表 → 又回就绪页");
+}
+
 int main(int argc, char **argv)
 {
     const char *scn   = (argc > 1) ? argv[1] : "m0";
@@ -2062,6 +2147,10 @@ int main(int argc, char **argv)
     {
         scenario_s12(table);
     }
+    else if (strcmp(scn, "s13") == 0)
+    {
+        scenario_s13(table);
+    }
     else if (strcmp(scn, "all") == 0)
     {
         scenario_s1(table);
@@ -2085,6 +2174,8 @@ int main(int argc, char **argv)
         scenario_s10(table);
         printf("\n");
         scenario_s12(table);
+        printf("\n");
+        scenario_s13(table);      /* 坏表自检：改的是闪存副本，跑完复原 */
         printf("\n");
         scenario_s11(table);      /* 最后一场：它会把 clk_valid 置真 */
     }

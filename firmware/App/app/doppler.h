@@ -50,6 +50,8 @@
 #define DPH_PT_SIZE_V5      6u
 #define DPH_PT_SIZE_V6      8u
 #define DPH_PT_SIZE         8u
+/* 64 KiB 表区里最多装得下多少样点（v6 宽度）；表项 pts 超过它必然是坏表 */
+#define DPH_PTS_MAX         ((DPH_REGION_SIZE - DPH_SAMPLE_OFF) / DPH_PT_SIZE)
 
 #define DPH_UNLOCK_TOKEN    0x31555044u     /* "DPU1" little-endian */
 #define DPH_UNLOCK_CREDITS  64u

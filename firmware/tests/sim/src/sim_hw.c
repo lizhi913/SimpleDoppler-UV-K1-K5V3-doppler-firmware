@@ -749,15 +749,49 @@ void UI_PrintString(const char *pString, uint8_t Start, uint8_t End,
 {
     (void)pString; (void)Start; (void)End; (void)Line; (void)Width;
 }
+/* 单像素写：与真机 ST7565 帧缓存同构（bit(y&7)，1=点亮）。
+ * 这两条原来是不带副作用的空桩，于是仿真帧里永远看不到进度条、
+ * 也看不到任何描边方框（DPH_Progress 全靠它们画），抓出来的图像"控件丢了"。 */
+static void sim_pixel(uint8_t (*buffer)[128], int16_t x, int16_t y, bool black)
+{
+    uint8_t mask;
+    if (x < 0 || x >= (int16_t)LCD_WIDTH || y < 0 || y >= 64)
+        return;
+    mask = (uint8_t)(1u << (y & 7u));
+    if (black)
+        buffer[y >> 3][x] |= mask;
+    else
+        buffer[y >> 3][x] &= (uint8_t)~mask;
+}
 void UI_DrawLineBuffer(uint8_t (*buffer)[128], int16_t x1, int16_t y1,
                        int16_t x2, int16_t y2, bool black)
 {
-    (void)buffer; (void)x1; (void)y1; (void)x2; (void)y2; (void)black;
+    int16_t dx = (int16_t)((x2 > x1) ? (x2 - x1) : (x1 - x2));
+    int16_t dy = (int16_t)((y2 > y1) ? (y2 - y1) : (y1 - y2));
+    int16_t sx = (x1 < x2) ? 1 : -1;
+    int16_t sy = (y1 < y2) ? 1 : -1;
+    int16_t err = (int16_t)(dx - dy);
+
+    for (;;) {
+        int16_t e2;
+        sim_pixel(buffer, x1, y1, black);
+        if (x1 == x2 && y1 == y2)
+            break;
+        e2 = (int16_t)(err * 2);
+        if (e2 > -dy) { err = (int16_t)(err - dy); x1 = (int16_t)(x1 + sx); }
+        if (e2 < dx)  { err = (int16_t)(err + dx); y1 = (int16_t)(y1 + sy); }
+    }
 }
 void UI_DrawRectangleBuffer(uint8_t (*buffer)[128], int16_t x1, int16_t y1,
                             int16_t x2, int16_t y2, bool black)
 {
-    (void)buffer; (void)x1; (void)y1; (void)x2; (void)y2; (void)black;
+    int16_t t;
+    if (x2 < x1) { t = x1; x1 = x2; x2 = t; }
+    if (y2 < y1) { t = y1; y1 = y2; y2 = t; }
+    UI_DrawLineBuffer(buffer, x1, y1, x2, y1, black);
+    UI_DrawLineBuffer(buffer, x1, y2, x2, y2, black);
+    UI_DrawLineBuffer(buffer, x1, y1, x1, y2, black);
+    UI_DrawLineBuffer(buffer, x2, y1, x2, y2, black);
 }
 
 /* ================================================================= */

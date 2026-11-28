@@ -181,19 +181,47 @@ static void dph_restore_radio(void)
     last_freq                         = 0;
 }
 
-static void dph_load_entry(uint8_t idx)
+static uint8_t dph_pt_size(void);
+
+/* 表项自检：坏 1 bit 的表项不许把采样指针带出 64 KiB 表区。
+ * PC 侧 validate_table() 在写入前做同一组判据；这里补的是"表在 flash 里自己坏掉"
+ * 的那条路（写表中断、SPI 位翻转、别人覆盖半扇区）。表项不合格就整表按 BAD TABLE
+ * 处理（与 App 的 TableParser.validate 同口径），不跳过坏项继续跑——否则操作员
+ * 会拿到一条看不出错的错误轨迹。 */
+static bool dph_entry_valid(const dph_entry_t *e)
 {
-    if (!hdr_valid || idx >= hdr.count) {
-        memset(&cur_entry, 0, sizeof(cur_entry));
-        return;
-    }
+    const uint32_t psz = (uint32_t)dph_pt_size();
+    const uint32_t span = (uint32_t)e->pts * psz;
+    if (e->pts == 0u || e->pts > DPH_PTS_MAX)
+        return false;
+    if (e->freq10 == 0u)
+        return false;
+    if (e->data_off < DPH_BASE_ADDR + DPH_SAMPLE_OFF || e->data_off >= DPH_REGION_END)
+        return false;
+    if (span > DPH_REGION_SIZE || e->data_off + span > DPH_REGION_END)
+        return false;
+    return true;
+}
+
+static bool dph_load_entry(uint8_t idx)
+{
+    memset(&cur_entry, 0, sizeof(cur_entry));
+    if (!hdr_valid || idx >= hdr.count)
+        return false;
     uint32_t addr = DPH_BASE_ADDR + DPH_HDR_SIZE + (uint32_t)idx * DPH_ENTRY_SIZE;
     PY25Q16_ReadBuffer(addr, &cur_entry, sizeof(cur_entry));
+    if (!dph_entry_valid(&cur_entry)) {
+        memset(&cur_entry, 0, sizeof(cur_entry));
+        hdr_valid = false;
+        phase = DPH_PHASE_EMPTY;
+        return false;
+    }
     if (cur_entry.step_ms < DPH_STEP_MS_MIN)
         cur_entry.step_ms = DPH_STEP_MS_MIN;
     if (cur_entry.dur_s > DPH_DUR_S_MAX)
         cur_entry.dur_s = DPH_DUR_S_MAX;
     cur_tone10 = cur_entry.ctcss10;
+    return true;
 }
 
 static uint8_t dph_pt_size(void)
@@ -413,7 +441,7 @@ void DOPPLER_ReloadTable(void)
     if (cur_idx >= hdr.count)
         cur_idx = 0;
     dph_load_entry(cur_idx);
-    if (phase == DPH_PHASE_EMPTY || phase == DPH_PHASE_OFF)
+    if (hdr_valid && (phase == DPH_PHASE_EMPTY || phase == DPH_PHASE_OFF))
         phase = DPH_PHASE_READY;
 }
 
@@ -839,8 +867,8 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             } else {
                 cur_idx = (uint8_t)((cur_idx + 1) % hdr.count);
             }
-            dph_load_entry(cur_idx);
-            dph_tune_safe(cur_entry.freq10);
+            if (dph_load_entry(cur_idx))
+                dph_tune_safe(cur_entry.freq10);
             gUpdateDisplay = true;
         } else if (phase == DPH_PHASE_RUN && hdr_valid) {
             /* KEY_DOWN moves forward (+1), KEY_UP moves backward (-1), signed clamp [0, total-1] */
@@ -957,12 +985,13 @@ bool DOPPLER_SetExtControl(bool on)
                control, so a bare phase flip leaves READY parked on the last AOS sample.
                Reload the flashed entry (operator's cur_idx untouched), drop the
                timeline and re-tune the nominal downlink. */
-            dph_load_entry(cur_idx);
-            elapsed_ms = 0;
-            step_ms_acc = 0;
-            post_idle_10ms = 0;
-            last_freq = 0;
-            dph_tune_safe(cur_entry.freq10);
+            if (dph_load_entry(cur_idx)) {
+                elapsed_ms = 0;
+                step_ms_acc = 0;
+                post_idle_10ms = 0;
+                last_freq = 0;
+                dph_tune_safe(cur_entry.freq10);
+            }
             gUpdateDisplay = true;
         }
     }

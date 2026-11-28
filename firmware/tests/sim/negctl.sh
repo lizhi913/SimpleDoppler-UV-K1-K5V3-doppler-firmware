@@ -36,7 +36,7 @@ ROOT="$(cd "$SIM/../.." && pwd)"
 APP="$SIM/../../App"
 NEG="$SIM/out/neg"
 
-CTRL="${1:?用法: negctl.sh <1..21> [场景]}"
+CTRL="${1:?用法: negctl.sh <1..22> [场景]}"
 SCEN="${2:-}"
 
 mkdir -p "$NEG"
@@ -158,8 +158,8 @@ def sub(old, new, expect):
 
 if ctrl == '1':
     # Bug 1（doppler.c:955-967）：手机交还控制权后必须重装表项并回标称下行频点
-    sub("            last_freq = 0;\n            dph_tune_safe(cur_entry.freq10);\n",
-        "            last_freq = 0;\n            /* [NEG-CTRL-1] 交还不回标称频点（Bug 1 复发） */\n", 1)
+    sub("                last_freq = 0;\n                dph_tune_safe(cur_entry.freq10);\n",
+        "                last_freq = 0;\n                /* [NEG-CTRL-1] 交还不回标称频点（Bug 1 复发） */\n", 1)
     what = '删掉 DOPPLER_SetExtControl(false) 里的 dph_tune_safe(cur_entry.freq10)（交还后停在手机塞进来的 AOS 偏移）'
 
 elif ctrl == '2':
@@ -247,6 +247,18 @@ elif ctrl == '21':
         'static const uint16_t ring[] = { 670u, 744u, 1413u };   /* [NEG-CTRL-21] "关"站被删掉 */', 1)
     what = '把"关"这一站从音环里删掉（141.3 之后直接跳表值，哑音关不掉）'
 
+elif ctrl == '22':
+    # v7.0.0 表项自检（doppler.c dph_entry_valid）：删掉它，坏表就能把采样指针带出 64 KiB 表区
+    sub("""    if (!dph_entry_valid(&cur_entry)) {
+        memset(&cur_entry, 0, sizeof(cur_entry));
+        hdr_valid = false;
+        phase = DPH_PHASE_EMPTY;
+        return false;
+    }
+""",
+"    /* [NEG-CTRL-22] 表项自检被删（坏表照跑：pts/data_off/freq10 随便坏） */\n", 1)
+    what = '删掉 dph_load_entry 里的 dph_entry_valid 自检（坏表照跑）'
+
 else:
     raise SystemExit('未知对照编号：' + ctrl)
 
@@ -282,6 +294,7 @@ case "$CTRL" in
     19) RUN=("s11") ;;
     20) RUN=("s11") ;;
     21) RUN=("s12") ;;
+    22) RUN=("s13") ;;
 esac
 # 注意：别写成 `[ -n "$SCEN" ] && RUN=("$SCEN")` —— MSYS bash 在 set -e 下
 # 会在这里直接退出（trace 到这一行就没了，后面 build.sh 一次都没跑）。
