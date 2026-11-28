@@ -49,6 +49,8 @@ static uint16_t     clk_sub_10ms   = 0;
 /* TX / PTT / Side1 interlock */
 static bool         ptt_down       = false;
 static bool         so50_tx        = false;
+/* Bug 4: edge latch for DOPPLER_KeySide1() — a held key must fire once */
+static bool         side1_down     = false;
 static uint16_t     ext_tone10     = 0;
 static uint8_t      saved_power    = 0;
 static uint32_t     saved_rx_freq  = 0;
@@ -595,6 +597,12 @@ static void dph_handle_tx(bool pressed, bool is_so50)
 
 void DOPPLER_KeySide1(bool bKeyPressed)
 {
+    /* Bug 4: app.c swallows the first auto-repeat only; a key held past that window
+       still delivers bKeyPressed over and over, and a press that was never released
+       on this page replays as a fresh one. Act on the edge, ignore repeats. */
+    if (bKeyPressed == side1_down)
+        return;
+    side1_down = bKeyPressed;
     dph_handle_tx(bKeyPressed, true);
 }
 
@@ -732,6 +740,7 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             so50_tx  = false;
             GENERIC_Key_PTT(false);
         }
+        side1_down = false; /* Bug 4: side1 release will never reach this page again */
         dph_set_squelch(false);
         ext_ctrl = false;
         ext_page = false;
