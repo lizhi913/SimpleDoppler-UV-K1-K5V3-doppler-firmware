@@ -456,6 +456,13 @@ void BK4819_WriteRegister(BK4819_REGISTER_t Register, uint16_t Data)
     (void)Data;
 }
 
+/* 回贴 6.3 版 doppler.c 之后，音频通道走 BK4819_SetAF(BK4819_AF_FM)，
+ * 不再裸写 REG_30。桩只记事件，不推断芯片状态。 */
+void BK4819_SetAF(BK4819_AF_Type_t AF)
+{
+    sim_emit(EV_APP, (int32_t)AF, 1);
+}
+
 bool BK4819_IsGpioOutSet(BK4819_GPIO_PIN_t Pin)
 {
     if (Pin == BK4819_GPIO3_PIN31_UHF_LNA)
@@ -479,6 +486,19 @@ void BK4819_PickRXFilterPathBasedOnFrequency(uint32_t Frequency)
 /* ================================================================= */
 /* 电源 / 收发状态（radio.c 的替身）                                  */
 /* ================================================================= */
+
+/* 与 firmware/App/radio.c 的 RADIO_ClampDbm 同口径。sim 只链接 doppler.c，
+ * radio.c 不参与，所以这一份必须等价：上限 RADIO_DBM_CEIL(-53)、
+ * 地板 RADIO_DBM_FLOOR(-139)，常量取自同一份 radio.h。 */
+int16_t RADIO_ClampDbm(int16_t dbm)
+{
+    if (dbm > RADIO_DBM_CEIL)
+        dbm = RADIO_DBM_CEIL;
+    else if (dbm < RADIO_DBM_FLOOR)
+        dbm = RADIO_DBM_FLOOR;
+
+    return dbm;
+}
 
 void RADIO_ConfigureSquelchAndOutputPower(VFO_Info_t *pInfo)
 {
