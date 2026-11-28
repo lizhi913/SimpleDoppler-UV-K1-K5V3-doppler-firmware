@@ -119,6 +119,18 @@ static void dph_set_freq(uint32_t freq10)
     tune_count++;
 }
 
+/* Bug 2: a phase-change retune must not touch the PLL while this page holds the
+   carrier. gCurrentFunction alone is not enough: on the release path, inside the
+   DTMF window and during side1 SO-50 the radio may not report FUNCTION_TRANSMIT
+   yet, and a PLL write there drags the carrier off the up-link. Every release
+   branch re-tunes by phase afterwards, so skipping here never leaves a wrong freq. */
+static void dph_tune_safe(uint32_t freq10)
+{
+    if (ptt_down || so50_tx || gCurrentFunction == FUNCTION_TRANSMIT)
+        return;
+    dph_set_freq(freq10);
+}
+
 static bool dph_tx_allowed(void)
 {
     if (cur_entry.up10 == 0)
@@ -633,13 +645,13 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
                     auto_armed = false;
                     post_idle_10ms = 0;
                     dph_set_squelch(true);
-                    dph_set_freq(dph_rx_freq_at(0));
+                    dph_tune_safe(dph_rx_freq_at(0));
                 } else if (phase == DPH_PHASE_RUN || phase == DPH_PHASE_PRE || phase == DPH_PHASE_POST) {
                     phase = DPH_PHASE_READY;
                     auto_armed = false;
                     post_idle_10ms = 0;
                     dph_set_squelch(false);
-                    dph_set_freq(cur_entry.freq10);
+                    dph_tune_safe(cur_entry.freq10);
                 }
                 gUpdateDisplay = true;
             }
@@ -711,7 +723,7 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             auto_armed = false;
             post_idle_10ms = 0;
             dph_set_squelch(false);
-            dph_set_freq(cur_entry.freq10);
+            dph_tune_safe(cur_entry.freq10);
             gUpdateDisplay = true;
             return;
         }
@@ -774,7 +786,7 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
                 if (!ext_ctrl) {
                     phase = DPH_PHASE_PRE;
                     dph_set_squelch(true);
-                    dph_set_freq(dph_rx_freq_at(0));
+                    dph_tune_safe(dph_rx_freq_at(0));
                 }
             }
         } else {
@@ -792,7 +804,7 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
                 cur_idx = (uint8_t)((cur_idx + 1) % hdr.count);
             }
             dph_load_entry(cur_idx);
-            dph_set_freq(cur_entry.freq10);
+            dph_tune_safe(cur_entry.freq10);
             gUpdateDisplay = true;
         } else if (phase == DPH_PHASE_RUN && hdr_valid) {
             /* KEY_DOWN moves forward (+1), KEY_UP moves backward (-1), signed clamp [0, total-1] */
@@ -843,7 +855,7 @@ void DOPPLER_Tick10ms(void)
                 post_idle_10ms = 0;
                 last_freq = 0;
                 dph_set_squelch(true);
-                dph_set_freq(dph_rx_freq_at(elapsed_ms));
+                dph_tune_safe(dph_rx_freq_at(elapsed_ms));
                 gUpdateDisplay = true;
             }
         }
@@ -858,11 +870,11 @@ void DOPPLER_Tick10ms(void)
             elapsed_ms = total_ms - 1;
             phase = DPH_PHASE_POST;
             post_idle_10ms = 0;
-            dph_set_freq(dph_rx_freq_at(elapsed_ms));
+            dph_tune_safe(dph_rx_freq_at(elapsed_ms));
             gUpdateDisplay = true;
         } else if ((uint32_t)step_ms_acc >= step_iv) {
             step_ms_acc = 0;
-            dph_set_freq(dph_rx_freq_at(elapsed_ms));
+            dph_tune_safe(dph_rx_freq_at(elapsed_ms));
             gUpdateDisplay = true;
         }
     } else if (phase == DPH_PHASE_POST) {
@@ -872,7 +884,7 @@ void DOPPLER_Tick10ms(void)
             phase = DPH_PHASE_READY;
             auto_armed = false;
             dph_set_squelch(false);
-            dph_set_freq(cur_entry.freq10);
+            dph_tune_safe(cur_entry.freq10);
             gUpdateDisplay = true;
         }
     }
