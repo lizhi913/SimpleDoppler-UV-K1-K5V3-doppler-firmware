@@ -16,7 +16,17 @@ OUT="${SIM_OUT:-$SIM/out}"
 SCEN="${1:-m0}"
 TABLE="${2:-$SIM/data/table_sim.bin}"
 
-mkdir -p "$OUT"
+mkdir -p "$OUT/shots"
+# 截图目录交给 sim_main.c 的 dump_fb（见 firmware/tests/sim/src/sim_main.c）。
+# 用绝对路径：脚本被谁从哪个 cwd 调起来，截图都落在同一个地方。
+# 注意：doppler_sim.exe 是原生 Windows 程序，fopen 不认 MSYS 的 /c/... 形式，
+# 所以喂给它之前先用 cygpath -w 换成 C:\... 形式（没有 cygpath 的机器上原样传）。
+rm -f "$OUT"/shots/*.pgm
+SIM_SHOTS_DIR="$OUT/shots"
+if command -v cygpath >/dev/null 2>&1; then
+    SIM_SHOTS_DIR="$(cygpath -w "$SIM_SHOTS_DIR")"
+fi
+export SIM_SHOTS="$SIM_SHOTS_DIR"
 
 # ---- all 先把两个静态守卫跑一遍（它们不需要编译器，但一样会红）----
 #   为什么放在这里：E1 的另一半（app.c 派发顺序）仿真编不到 app.c，E3/E4 是
@@ -100,23 +110,40 @@ SRC="${DOPPLER_SRC:-$APP/app/doppler.c}"
 echo "== 编译 doppler.c：$SRC"
 "$ZIG" cc "${CFLAGS[@]}" -c "$SRC" -o "$OUT/doppler.o"
 
+# ---- 字模：直接链固件的真字体表 ----
+# sim_hw.c 里的文本 API 不再自己造点阵（自己造就会错位、缺字，见报告里的 AZ/RZ），
+# 而是调 firmware/App/font.c 的真表 gFontSmall / gFontSmallBold /
+# gFontBigDigitsCompact / gFont3x5，绘制循环与 App/ui/helper.c 一致。
+# font.c 在 FW_ASSETS 分支下把这些表放进 .fw_assets 段；宿主上就是普通只读数据。
+# 读表走 FW_ASSETS_Read()，真机是外部 flash，仿真里由 sim_hw.c 实现成 memcpy。
+FONT_SRC="${FONT_SRC:-$APP/font.c}"
+echo "== 编译 font.c（真字体表）：$FONT_SRC"
+"$ZIG" cc "${CFLAGS[@]}" -c "$FONT_SRC" -o "$OUT/font.o"
+# 变体族（SmallCaps / Block 等）在 font_alt.c，font.c 的选择器会引用它们
+FONT_ALT_SRC="${FONT_ALT_SRC:-$APP/font_alt.c}"
+echo "== 编译 font_alt.c（字模变体）：$FONT_ALT_SRC"
+"$ZIG" cc "${CFLAGS[@]}" -c "$FONT_ALT_SRC" -o "$OUT/font_alt.o"
+
 echo "== 编译桩"
 for f in sim_hw.c sim_main.c; do
     "$ZIG" cc "${CFLAGS[@]}" -c "$SIM/src/$f" -o "$OUT/${f%.c}.o"
 done
 
 echo "== 链接"
-"$ZIG" cc "${CFLAGS[@]}" "$OUT/doppler.o" "$OUT/sim_hw.o" "$OUT/sim_main.o" \
+"$ZIG" cc "${CFLAGS[@]}" "$OUT/doppler.o" "$OUT/font.o" "$OUT/font_alt.o" "$OUT/sim_hw.o" "$OUT/sim_main.o" \
     -o "$OUT/doppler_sim.exe"
 
 echo "== 运行场景 $SCEN"
+# 一边打屏一边落盘到 out/all.log：report.py 就是扫这个文件里的 PASS/FAIL/SKIP。
+# set -o pipefail 已开，所以仿真自身非 0（有 FAIL）照样能让 build.sh 红。
+LOG="$OUT/all.log"
 if [ "$SCEN" = "script" ]; then
     # 场景在 $1，脚本文件在 $2，表镜像是 $3
     SCRIPT="${2:?usage: build.sh script <脚本文件> [表镜像]}"
     SCRIPT_TABLE="${3:-$SIM/data/table_sim.bin}"
-    "$OUT/doppler_sim.exe" script "$SCRIPT" "$SCRIPT_TABLE"
+    "$OUT/doppler_sim.exe" script "$SCRIPT" "$SCRIPT_TABLE" | tee "$LOG"
 elif [ -f "$TABLE" ]; then
-    "$OUT/doppler_sim.exe" "$SCEN" "$TABLE"
+    "$OUT/doppler_sim.exe" "$SCEN" "$TABLE" | tee "$LOG"
 else
-    "$OUT/doppler_sim.exe" "$SCEN"
+    "$OUT/doppler_sim.exe" "$SCEN" | tee "$LOG"
 fi

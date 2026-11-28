@@ -298,46 +298,136 @@ int sprintf_(char *buffer, const char *format, ...)
     return r;
 }
 
+/* ----------------------------------------------------------------- *
+ * 字模：doppler.c 的九页全挤在这几条文本 API 上。真机上它们走固件自己的点阵，
+ * 仿真里原本是空桩 —— 于是帧缓冲只剩进度条和三角箭头，导出的截图一片空白，
+ * 操作员什么也看不出来。
+ *
+ * 这里不自己造点阵：build.sh 把 firmware/App/font.c 直接编进仿真（真表：
+ * gFontSmall / gFontSmallBold / gFontBigDigitsCompact / gFont3x5），
+ * 绘制循环照抄 firmware/App/ui/helper.c，坐标与步进一个不改：
+ *
+ *   UI_PrintStringSmall*   helper.c:171 UI_PrintStringSmall
+ *                          + helper.c:101 UI_PrintStringBuffer
+ *                          6 px 字形 + 1 px 间隔，字模一行一个字节（7 bit 竖排）
+ *   UI_DisplayFrequency    helper.c:237 循环：13 px/字、上下两页、'.' 落低页、
+ *                          '-' 当 '9'+1 画（即 FONT_DrawBigDigit 的第 10 个字形）
+ *   GUI_DisplaySmallest    helper.c:333 循环：3x5 字模竖排，4 px 步进
+ *
+ * 位次序与 gFrameBuffer 一致：pixel(x,y) = gFrameBuffer[y>>3][x] 的第 (y&7) 位，
+ * 亮 = 1（st7565.h:23、本文件 PutPixel）。
+ *
+ * 真机的字模在外部 flash，读的时候走 FW_ASSETS_Read()；仿真里同一块内存，
+ * 所以下面把它实现成 memcpy —— 与 apps/cwtrainer/test/run.py 的宿主做法一致。
+ * ----------------------------------------------------------------- */
+
+void FW_ASSETS_Read(const void *src, void *dst, uint32_t len)
+{
+    if (src == NULL || dst == NULL || len == 0u)
+        return;
+    memcpy(dst, src, len);
+}
+
+void PutPixel(uint8_t x, uint8_t y, bool fill);
+
+/* helper.c:101 —— 把 pString 按 font 里的 6 字节/字形抄进 buffer（一格 7 像素） */
+static void sim_print_string_buffer(const char *pString, uint8_t *buffer, const uint8_t *font)
+{
+    const size_t Length = strlen(pString);
+    const unsigned int char_spacing = FONT_SMALL_WIDTH + 1u;
+
+    for (size_t i = 0; i < Length; i++) {
+        const unsigned int index = pString[i] - ' ' - 1;
+        if (pString[i] > ' ' && pString[i] < 127) {
+            const uint32_t offset = i * char_spacing + 1;
+            FW_ASSETS_Read(font + index * FONT_SMALL_WIDTH,
+                           buffer + offset, FONT_SMALL_WIDTH);
+        }
+    }
+}
+
+/* helper.c:171 —— 居中（End > Start 才有意义），然后写进 gFrameBuffer[Line] 那一行 */
+static void sim_print_string_small(const char *pString, uint8_t Start, uint8_t End,
+                                   uint8_t Line, const uint8_t *font)
+{
+    const size_t Length = strlen(pString);
+    const unsigned int char_spacing = FONT_SMALL_WIDTH + 1u;
+
+    if (End > Start) {
+        Start += (((End - Start) - Length * char_spacing) + 1) / 2;
+    }
+
+    sim_print_string_buffer(pString, gFrameBuffer[Line] + Start, font);
+}
+
 void UI_PrintStringSmallNormal(const char *pString, uint8_t Start, uint8_t End, uint8_t Line)
 {
-    (void)pString;
-    (void)Start;
-    (void)End;
-    (void)Line;
+    sim_print_string_small(pString, Start, End, Line, FONT_GetSmallFont(0u, false));
 }
 
 void UI_PrintStringSmallBold(const char *pString, uint8_t Start, uint8_t End, uint8_t Line)
 {
-    (void)pString;
-    (void)Start;
-    (void)End;
-    (void)Line;
+    sim_print_string_small(pString, Start, End, Line, FONT_GetSmallFont(0u, true));
 }
 
+/* helper.c:237 —— 大字频点。Y 是页号：pFb0 是上页，pFb1 是下一行 128 字节 */
 void UI_DisplayFrequency(const char *string, uint8_t X, uint8_t Y, bool center)
 {
-    (void)string;
-    (void)X;
-    (void)Y;
-    (void)center;
+    const uint8_t font = FONT_BIG_DIGITS_DEFAULT;
+    const unsigned int char_width = 13;
+    uint8_t *pFb0 = gFrameBuffer[Y] + X;
+    uint8_t *pFb1 = pFb0 + 128;
+    bool bCanDisplay = false;
+
+    uint8_t len = (uint8_t)strlen(string);
+    for (int i = 0; i < len; i++) {
+        char c = string[i];
+        if (c == '-') c = (char)('9' + 1);
+        if (bCanDisplay || c != ' ') {
+            bCanDisplay = true;
+            if (c >= '0' && c <= '9' + 1) {
+                FONT_DrawBigDigit(font, (uint8_t)(c - '0'), pFb0, pFb1);
+            } else if (c == '.') {
+                *pFb1 = 0x60; pFb0++; pFb1++;
+                *pFb1 = 0x60; pFb0++; pFb1++;
+                *pFb1 = 0x60; pFb0++; pFb1++;
+                continue;
+            }
+        } else if (center) {
+            pFb0 -= 6;
+            pFb1 -= 6;
+        }
+        pFb0 += char_width;
+        pFb1 += char_width;
+    }
 }
 
-void GUI_DisplaySmallest(const char *pString, uint8_t x, uint8_t y, bool statusbar, bool fill)
+/* helper.c:333 —— 3x5 最小字（状态行/小标注）。4 px 步进不能改：版面 x 与
+ * $Z 的右对齐起点（first_lit_col 断言 127 - 4*len）都按它算。 */
+void GUI_DisplaySmallest(const char *pString, uint8_t x, uint8_t y,
+                         bool statusbar, bool fill)
 {
-    (void)statusbar; (void)fill;
-    if (!pString) return;
-    for (uint8_t i = 0; pString[i] != '\0'; i++) {
-        for (uint8_t dx = 0; dx < 3u; dx++) {
-            uint8_t px = (uint8_t)(x + i * 4u + dx);
-            if (px >= LCD_WIDTH) break;
-            for (uint8_t dy = 0; dy < 5u; dy++) {
-                uint8_t py = (uint8_t)(y + dy);
-                if (py < 56u) {
-                    gFrameBuffer[py / 8u][px] |= (uint8_t)(1u << (py & 7u));
+    uint8_t c;
+    uint8_t pixels;
+    const uint8_t *p = (const uint8_t *)pString;
+
+    while ((c = *p++) && c != '\0') {
+        uint8_t glyph[3];
+
+        c -= 0x20;
+        FW_ASSETS_Read(gFont3x5[c], glyph, sizeof(glyph));
+        for (int i = 0; i < 3; ++i) {
+            pixels = glyph[i];
+            for (int j = 0; j < 6; ++j) {
+                if (pixels & 1) {
+                    PutPixel((uint8_t)(x + i), (uint8_t)(y + j), fill);
                 }
+                pixels >>= 1;
             }
         }
+        x += 4;
     }
+    (void)statusbar;
 }
 
 /* v7 Fusion：DPH_DrawPage 用 PutPixel 画进度条/箭头（doppler.c:1148）。
@@ -727,35 +817,17 @@ const uint16_t CTCSS_Options[50] = {
     2257u, 2291u, 2336u, 2418u, 2503u, 2541u, 2599u, 2621u, 2687u, 2741u
 };
 
-/* 点阵字模：**故意不抄真字模**，每个字形都填满（3x5 / 6x7 实心块）。
+/* 点阵字模：不再由仿真自造。
  *
- * 判版面用的断言只需要回答一件事："这一格到底有没有被画出来"（交接-28 E2/E4
- * 都是"整条被跳过"这一类的缺陷）。字形像不像与那个问题无关，而真字模在
- * font.c 里被 #ifdef 包着，抄一份过来就变成"同一份数据两份来源"—— 正是这个
- * 项目反复出事的形态。宽度仍然走固件自己的 DPH_TextWidth（按字符数算），
- * 字符间距也仍是 DPH_DrawTiny/DrawSmall 里的 4 px / 7 px 步进，
- * 所以"画到哪儿、会不会压到隔壁"这些几何结论与真机一致。 */
-const uint8_t gFont3x5[96][3]           = {[0 ... 95] = {0x1Fu, 0x1Fu, 0x1Fu}};
-#ifdef ENABLE_FEAT_F4HWN_FW_ASSETS
-/* v7 Fusion 开 ENABLE_FEAT_F4HWN_FW_ASSETS + SET_FNT：font.h 走未压缩表那一支
- * （font.h:65-81），没有 FONT_SMALL_PACKED_SIZE，改由这几个表 + 变体选择器顶上。
- * 填满依旧：仿真只判"画没画"，不判字形。 */
-#define DPH_SIM_FONT_FILL {[0 ... FONT_SMALL_GLYPH_COUNT - 1] = {[0 ... FONT_SMALL_WIDTH - 1] = 0xFFu}}
-const uint8_t gFontSmall[FONT_SMALL_GLYPH_COUNT][FONT_SMALL_WIDTH]             = DPH_SIM_FONT_FILL;
-const uint8_t gFontSmallBold[FONT_SMALL_GLYPH_COUNT][FONT_SMALL_WIDTH]         = DPH_SIM_FONT_FILL;
-const uint8_t gFontSmallSmallCaps[FONT_SMALL_GLYPH_COUNT][FONT_SMALL_WIDTH]    = DPH_SIM_FONT_FILL;
-const uint8_t gFontSmallBlock[FONT_SMALL_GLYPH_COUNT][FONT_SMALL_WIDTH]        = DPH_SIM_FONT_FILL;
-const uint8_t gFontSmallBoldSmallCaps[FONT_SMALL_GLYPH_COUNT][FONT_SMALL_WIDTH] = DPH_SIM_FONT_FILL;
-
-const uint8_t *FONT_GetSmallFont(uint8_t variant, bool bold)
-{
-    (void)variant;
-    return bold ? (const uint8_t *)gFontSmallBold : (const uint8_t *)gFontSmall;
-}
-#else
-const uint8_t gFontSmallPacked[FONT_SMALL_PACKED_SIZE] =
-    {[0 ... FONT_SMALL_PACKED_SIZE - 1] = 0xFFu};
-#endif
+ * 这里曾经填过假字形（每个字形都是实心块），理由是"断言只问画没画、不问像不像"。
+ * 但截图是给不看代码的操作员看的：假字形把整页糊成一片，追踪页的 AZ 还会渲染成
+ * RZ，截图就失去了存在意义。
+ *
+ * 现在字模只有一个来源：firmware/App/font.c 的真表（gFontSmall / gFontSmallBold /
+ * gFontBigDigitsCompact / gFont3x5），build.sh 用同一组 -D 把 font.c 编成 font.o
+ * 链进来。读表走上面那个 FW_ASSETS_Read()：真机从外部 flash 读，宿主上就是 memcpy。
+ * 绘制循环见本文件上方的 UI_PrintStringSmall* / UI_DisplayFrequency /
+ * GUI_DisplaySmallest —— 与 App/ui/helper.c 逐行对应，坐标和步进一个没改。 */
 const uint8_t gFontKeyLock[9]           = {0};
 
 uint8_t  gFrameBuffer[FRAME_LINES][LCD_WIDTH];

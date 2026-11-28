@@ -1,32 +1,34 @@
 #!/usr/bin/env bash
-# 阳性对照（negative control）：把交接-26 的三条修复逐条"破坏"掉，看 harness 抓不抓得到。
+# 阳性对照（negative control）：把交接-26 / 27 / 28 / 31 的每条修复逐条"破坏"掉，
+# 看 harness 抓不抓得到。2026-11-28 按 6.3 回贴后的 doppler.c **重锚**过一轮。
 #
-#   bash tests/sim/negctl.sh 1        # 破坏 ①：注释掉 doppler.c:904 的 last_freq = up;
-#   bash tests/sim/negctl.sh 2        # 破坏 ②：删掉 doppler.c:3358 的 READY 分支
-#   bash tests/sim/negctl.sh 3        # 破坏 ③：把 2777 那段功率顶到 HIGH 挪回 DPH_Enter() 之前
-#   bash tests/sim/negctl.sh 4        # 破坏 ④（交接-27）：删掉 DPH_OffsetAt/AngleAt 的越界钉住
-#   bash tests/sim/negctl.sh 5        # 破坏 ⑤（交接-27）：短按 M 改回当场 DPH_BeginRun()
-#   bash tests/sim/negctl.sh 6        # 破坏 E1（交接-28）：DPH_PttEvent 准入失败时的松手兜底
-#   bash tests/sim/negctl.sh 7        # 破坏 E2-a（交接-28）：把"纯接收星早退"塞回 DPH_CycleTone
-#   bash tests/sim/negctl.sh 8        # 破坏 E2-b（交接-28）：$Z 又跟着 $Y 一起被跳过
-#   bash tests/sim/negctl.sh 9        # 破坏 E5（交接-28）：DPH_StepKey 上界判据改回 (uint32_t) 强转
-#   bash tests/sim/negctl.sh 10       # 破坏 E1 的另一半（app.c 派发层）→ check_dispatch.py 必须变红
-#   bash tests/sim/negctl.sh 11       # 破坏 E3/E4 版面 → check_layout_overlap.py 必须变红
-#   bash tests/sim/negctl.sh 12       # 破坏 E6（真机第三轮）：DPH_READY 加回侧键一准入相位
-#   bash tests/sim/negctl.sh 13       # 破坏 E9（真机第三轮）：步进/带宽改回"按过才画 3 秒"
-#   bash tests/sim/negctl.sh 14       # 破坏交接-31：就绪页 PTT 又准发（拆掉闸门 + 塞回准入）
-#   bash tests/sim/negctl.sh 15       # 破坏交接-31：RUN 的 ▲▼ 方向反回去（▲ 又变成往前）
-#   bash tests/sim/negctl.sh 16       # 破坏 CAL-CRC（交接-30 前置）：校准读回又恒为 0
-#   bash tests/sim/negctl.sh 17       # 破坏 TONE-KEYUP：删掉 PTT 按下时的 DPH_ToneApplyChip()
-#   bash tests/sim/negctl.sh 18       # 破坏 TONE-KEYUP：删掉 PTT 按下时的 DPH_GuardVfo()
-#   bash tests/sim/negctl.sh 19       # 破坏 AUTO-ARM：删掉长按 M 武装失败时的双响/NO ARM 拒绝反馈
-#   bash tests/sim/negctl.sh 20       # 破坏 AUTO-ARM：手机接管（ext_ctrl）时又允许偷偷武装
-#   bash tests/sim/negctl.sh 21       # 破坏 TONE-OFF：把“关”这一站从音环里去掉 → s12 必须红
+#   bash firmware/tests/sim/negctl.sh <N> [场景名]
 #
-# 关键：**固件源码一个字节都不改**。
-# 原因有二：硬约束 1（不改 固件源码/ 任何一行）与仓库里已有未提交改动
-# （AGENTS.md：禁 git checkout . / git restore .）。做法是把 doppler.c 复制一份
-# 到 tests/sim/out/neg/，在副本上打补丁，再用 DOPPLER_SRC 指给 build.sh。
+#   N  破坏对象（现行锚点）                                    期望变红的场景
+#   1  DOPPLER_SetExtControl(false) 的重装+回频点（Bug 1）        s11
+#   2  RUN/PRE/POST → READY 的回标称频点                         s5
+#   3  OUTPUT_POWER_HIGH 四处（进页/接管顶 5 W）                 s3
+#   4  （已移除）尾段钳位：现表几何下不可达，见下方弃用说明        —
+#   6  dph_handle_tx() 松手分支的 GENERIC_Key_PTT(false)        s5
+#   8  DPH_DrawPage 跳过含 $Z 的整条                            s6
+#   9  负 elapsed 被钳到 total-1（E5）                          s7
+#   10 app.c 派发层的 PTT 抬起回调 → check_dispatch.py          （静态）
+#   11 版面：把 "ST $*s" 拖到 x=8 y=38（压在 "VEL $H" 上）        （静态）
+#   12 DPH_PHASE_READY 塞回 dph_tx_allowed()                    s5
+#   13 含 $* 的步进/带宽整条不画                                s7
+#   15 ▲▼ 时间轴方向反回去                                      s7
+#   16 CAL CRC 读出侧口径改回"crc 也算进输入"                    s9
+#   17 PTT 按下时不预写 CTCSS                                  s10
+#   19 长按 M 武装失败时不再双响                                s11
+#   20 ext_ctrl 时也允许武装                                    s11
+#   21 音环里删掉"关"那一站                                    s12
+#
+#   5 / 7 / 14 / 18 已随 6.3 重写弃用（详见下方 case 里的理由），不参与红/绿判定。
+#   4 另行说明：锚点还在，但现表几何让这条钳位不可达（见 case 4）。
+#
+# 关键：**固件源码一个字节都不改**。原因有二：硬约束 1（不改 固件源码/ 任何一行）
+# 与仓库里已有未提交改动（AGENTS.md：禁 git checkout . / git restore .）。做法是把
+# doppler.c 复制到 tests/sim/out/neg/，在副本上打补丁，再用 DOPPLER_SRC 指给 build.sh。
 set -euo pipefail
 
 SIM="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,6 +40,37 @@ CTRL="${1:?用法: negctl.sh <1..21> [场景]}"
 SCEN="${2:-}"
 
 mkdir -p "$NEG"
+
+# ---- 已弃用的对照（6.3 重写后语义不存在，破坏不出差异）----------------------
+case "$CTRL" in
+    4)
+        echo "== [弃用-不参与判定] CTRL 4：dph_cur_off_hz()/dph_rx_freq_at() 里『越过末样点钉在 LOS』"
+        echo "   的两处钳位仍然是活的，但当前表几何让它**不可达**：项 0 = 120 点 × 5 s = 600 s、"
+        echo "   项 1 = 20 点 × 5 s = 100 s，与 dur_s 精确相等；Tick10ms 与 StepKey 都把 elapsed"
+        echo "   钳在 total-1 里（doppler.c:849-851 / 915-920），所以 idx 永远 <= pts-1。"
+        echo "   破坏它不会让任何场景变红 —— 留着就是假对照。要重新启用：给表加一条"
+        echo "   pts*step_ms < dur_s*1000 的条目，再补一条『尾段不越界读 flash』的场景。"
+        exit 0 ;;
+    5)
+        echo "== [弃用-不参与判定] CTRL 5：6.3 把短按 MENU 改成 menu_tap_pending → 抬手执行（doppler.c:672-694），"
+        echo "   原对照的『当场 DPH_BeginRun()』与松手执行在仿真里同一拍完成，破坏不出差异。"
+        echo "   该语义现由 CTRL 19/20（武装反馈/接管闸门）与 s11 d 段（到点开跑）覆盖。"
+        exit 0 ;;
+    7)
+        echo "== [弃用-不参与判定] CTRL 7：6.3 把音环并进 DOPPLER_KeySide2（doppler.c:626-649），"
+        echo "   那里既没有『纯接收星双响早退』也没有 up10 闸门，旧缺陷形态不存在。"
+        echo "   音环语义现由 CTRL 21（关站被删）与 s12 覆盖；侧键二连发由 s6 的向后断言覆盖。"
+        exit 0 ;;
+    14)
+        echo "== [弃用-不参与判定] CTRL 14：6.3 把侧键一与 PTT 合并到同一个 dph_tx_allowed() 闸门"
+        echo "   （doppler.c:140-146 + 534），CTRL 12 破坏的正是这道共用的门，14 与它重复。"
+        exit 0 ;;
+    18)
+        echo "== [弃用-不参与判定] CTRL 18：DPH_GuardVfo 在 6.3 里不存在 —— 按下时直接把"
+        echo "   gTxVfo->freq_config_TX 写全（doppler.c:564-578）并显式 SetCTCSSFrequency(572)，"
+        echo "   『指针被甩回操作员信道写 67.0』的缺陷形态没有代码路径。CTRL 17 覆盖亚音落地时机。"
+        exit 0 ;;
+esac
 
 # ---- 10：app.c 派发层（sim 编不到 app.c，用静守卫做阳性对照）----
 if [ "$CTRL" = "10" ]; then
@@ -67,272 +100,166 @@ PY
     exit 0
 fi
 
-# ---- 11：版面（doppler_layout.h 是脚本生成的，同样只改副本）----
+# ---- 11：版面（doppler_layout.h 是 gen_layout.py 生成的，同样只改副本）----
 if [ "$CTRL" = "11" ]; then
     cp "$APP/app/doppler_layout.h" "$NEG/doppler_layout.h"
     python - "$NEG/doppler_layout.h" <<'PY'
 import io, sys
 path = sys.argv[1]
 s = io.open(path, encoding='utf-8').read()
-# E3：把 "$*s" 从 x=46 y=39 拖到 x=10 —— 那一段正压在
-# "$H km/s"（x3..38 / y39..44）身上，必然报重叠。
-old = '{ 1, 0, 0, 46, 39, "$*s" }'
+# 74 条 9 页那一版（doppler_layout.h:27-29）：
+#   { 1, 0, 2, 126, 31, "ST $*s" }     ← 上行亚音，align=2 右对齐
+#   { 1, 0, 0, 8, 38, "VEL $H" }       ← 径向速度
+#   { 1, 0, 2, 126, 38, "BW $-" }      ← 步进/带宽
+# 把 "ST $*s" 拖到 x=8 y=38 并改成左对齐，正压在 "VEL $H" 身上 —— 必然报重叠。
+old = '{ 1, 0, 2, 126, 31, "ST $*s" },'
 assert s.count(old) == 1, s.count(old)
-s = s.replace(old, '{ 1, 0, 0, 10, 39, "$*s" }')
-# E4：预听页/尾音页的 TX $Y 整条删掉
+s = s.replace(old, '{ 1, 0, 0, 8, 38, "ST $*s" },')
+# 再把预听页/尾音页的 TX $Y 整条删掉（E4：手机接管时不该出现 TX 行）。
 for pg in (7, 8):
-    old = '    { %d, 0, 0, 5, 22, "TX $Y" },\n' % pg
+    old = '{ %d, 0, 0, 5, 22, "TX $Y" },\n' % pg
     assert s.count(old) == 1, (pg, s.count(old))
     s = s.replace(old, '')
 io.open(path, 'w', encoding='utf-8', newline='').write(s)
 PY
-    echo "== 破坏方式：把 \$*s 拖到 x=10（压在 \"\$H km/s\" 上），删掉 page 7/8 的 TX \$Y（E3/E4）"
+    echo "== 破坏方式：把 \"ST \$*s\" 拖到 x=8 y=38（压在 \"VEL \$H\" 上），删掉 page 7/8 的 TX \$Y（E3/E4）"
     echo "== 与原件差异："
     diff -u "$APP/app/doppler_layout.h" "$NEG/doppler_layout.h" | sed -n '1,40p' || true
     echo
     if PYTHONIOENCODING=utf-8 python "$SIM/check_layout_overlap.py" --layout "$NEG/doppler_layout.h"; then
-        echo "!! 阳性对照**失败**：把版面改回交接-28 那一版之后 check_layout_overlap.py 还是绿的"
+        echo "!! 阳性对照**失败**：把版面改回重叠之后 check_layout_overlap.py 还是绿的"
         exit 1
     fi
     echo "== 阳性对照成立：版面回退 → check_layout_overlap.py 变红"
     exit 0
 fi
 
+# ---- 其余：在 doppler.c 的副本上打补丁 ----
 cp "$APP/app/doppler.c" "$NEG/doppler.c"
 
-python - "$CTRL" "$NEG/doppler.c" <<'PY'
-import io, sys
+# 锚点打不上时把它拆成显式的一类失败（exit 2），别和"补丁打上了但场景没变红"混在一起。
+if ! PYTHONIOENCODING=utf-8 python - "$CTRL" "$NEG/doppler.c" <<'PY'
+
+import io, re, sys
 
 ctrl, path = sys.argv[1], sys.argv[2]
 s = io.open(path, encoding='utf-8').read()
 orig = s
+what = ''
+N = -1
+
+
+def sub(old, new, expect):
+    global s
+    n = s.count(old)
+    assert n == expect, (ctrl, n, expect)
+    s = s.replace(old, new)
+
 
 if ctrl == '1':
-    # 破坏 ①：DPH_TxApply 不动 last_freq（交接-26 修的就是这一行，doppler.c:904）
-    old = "    last_freq = up;\n}\n"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old, "    /* [NEG-CTRL-1] last_freq = up; 被注释掉 */\n}\n")
-    what = '注释掉 doppler.c:904 的 last_freq = up;'
+    # Bug 1（doppler.c:955-967）：手机交还控制权后必须重装表项并回标称下行频点
+    sub("            last_freq = 0;\n            dph_tune_safe(cur_entry.freq10);\n",
+        "            last_freq = 0;\n            /* [NEG-CTRL-1] 交还不回标称频点（Bug 1 复发） */\n", 1)
+    what = '删掉 DOPPLER_SetExtControl(false) 里的 dph_tune_safe(cur_entry.freq10)（交还后停在手机塞进来的 AOS 偏移）'
 
 elif ctrl == '2':
-    # 破坏 ②：删掉 READY 页松手那支（doppler.c:3358-3359）
-    old = ("        else if (phase == DPH_READY && !ext_ctrl)\n"
-           "            DPH_Tune(cur.freq10);\n")
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old, "        /* [NEG-CTRL-2] READY 分支被删掉 */\n")
-    what = '删掉 doppler.c:3358 的 `else if (phase == DPH_READY && !ext_ctrl) DPH_Tune(cur.freq10);`'
+    # 回就绪页必须把芯片拉回表项标称频点（doppler.c:683-689）
+    sub("                    dph_set_squelch(false);\n                    dph_tune_safe(cur_entry.freq10);\n",
+        "                    dph_set_squelch(false);\n                    /* [NEG-CTRL-2] 回就绪页不再回标称频点 */\n", 1)
+    what = '删掉「RUN/PRE/POST → READY」分支里的 dph_tune_safe(cur_entry.freq10)'
 
 elif ctrl == '3':
-    # 破坏 ③：把"顶到 HIGH"那段挪回 DPH_Enter() 之前，并把 radio_saved 守卫去掉
-    #（守卫保留的话挪到前面等于什么都没做，破不出原缺陷）
-    blk = """    if (fresh_entry && radio_saved)
-    {
-        gRxVfo->OUTPUT_POWER = OUTPUT_POWER_HIGH;
-        if (gTxVfo != NULL)
-            gTxVfo->OUTPUT_POWER = OUTPUT_POWER_HIGH;
-    }
-
-"""
-    assert s.count(blk) == 1, s.count(blk)
-    s = s.replace(blk, "")
-    moved = """    /* [NEG-CTRL-3] 拨到 5 W 挪回 DPH_Enter() 之前（交接-26 之前的顺序） */
-    if (fresh_entry)
-    {
-        gRxVfo->OUTPUT_POWER = OUTPUT_POWER_HIGH;
-        if (gTxVfo != NULL)
-            gTxVfo->OUTPUT_POWER = OUTPUT_POWER_HIGH;
-    }
-
-    DPH_Enter();
-"""
-    old = "    DPH_Enter();\n"
-    assert s.count(old) >= 1
-    s = s.replace(old, moved, 1)
-    what = '把 doppler.c:2777 的功率块挪回 DPH_Enter() 之前（去掉 radio_saved 守卫）'
+    # 进页/接管顶 5 W：dph_save_radio() 与 DOPPLER_Start() 各写 gTxVfo / gRxVfo 两处
+    s, n = re.subn(r"(?m)^(\s*)(gTxVfo|gRxVfo)->OUTPUT_POWER = OUTPUT_POWER_HIGH;$",
+                   r"\1/* [NEG-CTRL-3] 进页不再顶到 5 W（\2） */", s)
+    assert n == 4, n
+    what = '删掉四处 OUTPUT_POWER_HIGH 赋值（dph_save_radio 的 gTxVfo/gRxVfo + DOPPLER_Start 的 gTxVfo/gRxVfo）'
 
 elif ctrl == '4':
-    # 破坏 ④（交接-27 第一条）：删掉「越过末样点就钉住」的两处早退
-    tail_c = chr(10).join([
-        "    if (q >= (uint32_t)(cur.pts - 1u) * 1000u)",
-        "        return DPH_Sample((uint16_t)(cur.pts - 1u));",
-        "", ""])
-    tail_a = chr(10).join([
-        "    if (q >= (uint32_t)(cur.pts - 1u) * 1000u)",
-        "        return DPH_SampleEl((uint16_t)(cur.pts - 1u));",
-        "", ""])
-    assert s.count(tail_c) == 1, s.count(tail_c)
-    assert s.count(tail_a) == 1, s.count(tail_a)
-    s = s.replace(tail_c, '    /* [NEG-CTRL-4] OffsetAt 尾段钉住被删掉 */' + chr(10))
-    s = s.replace(tail_a, '    /* [NEG-CTRL-4] AngleAt 尾段钉住被删掉 */' + chr(10))
-    what = '删掉 DPH_OffsetAt / DPH_AngleAt 的尾段钉住（交接-27）'
-
-elif ctrl == '5':
-    # 破坏 ⑤（交接-27 第二条）：短按 M 改回当场开跑，长按再到时已不是 READY/PRE
-    old = "                menu_tap_pending = true;"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old, "                DPH_BeginRun();   /* [NEG-CTRL-5] 当场开跑（交接-27 之前） */")
-    what = '短按 M 改回当场 DPH_BeginRun()（交接-27 之前）'
+    # 越过末样点必须钉在 LOS 样点（doppler.c:277-279 与 290-292）
+    sub("    uint32_t idx = (uint32_t)el / step;\n    if (idx >= cur_entry.pts)\n        idx = (uint32_t)(cur_entry.pts - 1u);\n",
+        "    uint32_t idx = (uint32_t)el / step;   /* [NEG-CTRL-4] 尾段不钉住 */\n", 1)
+    sub("    uint32_t idx = (uint32_t)el_ms / step;\n    if (idx >= cur_entry.pts)\n        idx = (uint32_t)(cur_entry.pts - 1u);\n",
+        "    uint32_t idx = (uint32_t)el_ms / step;   /* [NEG-CTRL-4] 尾段不钉住 */\n", 2)
+    what = '删掉 dph_cur_off_hz()/dph_rx_freq_at() 的「越过末样点钉在 LOS」钳位（尾段回放）'
 
 elif ctrl == '6':
-    # 破坏 E1 的 doppler.c 那一半：准入失败时的松手兜底
-    old = "    else if (!bKeyPressed)\n    {\n"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old, "    else if (0)   /* [NEG-CTRL-6] 准入失败时的松手兜底被废掉 */\n    {\n")
-    what = '废掉 DPH_PttEvent 准入失败时的 `GENERIC_Key_PTT(false)` 兜底（E1）'
-
-elif ctrl == '7':
-    # 破坏 E2 的必然那条：把"纯接收星直接双响"塞回 DPH_CycleTone
-    old = "    cur_tone = (a->CodeType == CODE_TYPE_CONTINUOUS_TONE && a->Code < 50u)"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old,
-        "    /* [NEG-CTRL-7] 纯接收星早退被塞回来（E2 的必然那条） */\n"
-        "    if (!ext_ctrl && cur.up10 == 0u)\n"
-        "    {\n"
-        "        gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;\n"
-        "        return;\n"
-        "    }\n\n" + old)
-    what = '把 `if (!ext_ctrl && cur.up10 == 0u) 双响 return;` 塞回 DPH_CycleTone（E2）'
+    # 松手必须把 PTT 交还（doppler.c:585-613 两支各一次）
+    sub("                GENERIC_Key_PTT(false);\n                gMonitor = false;\n",
+        "                /* [NEG-CTRL-6] 松手不再交还 PTT */\n                gMonitor = false;\n", 2)
+    what = '删掉 dph_handle_tx() 松手分支的两处 GENERIC_Key_PTT(false)（载波交不还）'
 
 elif ctrl == '8':
-    # 破坏 E2 的"屏上不说话"那条：$Z 又跟着 $Y 一起被跳过
-    old = 'if (phase != DPH_EXT && cur.up10 == 0u && strstr(it->text, "$Y") != 0)'
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old,
-        'if (phase != DPH_EXT && cur.up10 == 0u && (strstr(it->text, "$Y") != 0'
-        ' || strstr(it->text, "$Z") != 0))   /* [NEG-CTRL-8] */')
-    what = 'DPH_DrawPage 又跳过含 $Z 的整条（E2：按键之后屏上什么都不说）'
+    # 纯接收星（up10 == 0）上 $Z 也必须画出来（doppler.c:1268）
+    sub('if (cur_entry.up10 == 0u && strstr(it->text, "$Y") != NULL)',
+        'if (cur_entry.up10 == 0u && (strstr(it->text, "$Y") != NULL || strstr(it->text, "$Z") != NULL))   /* [NEG-CTRL-8] */', 1)
+    what = '让 DPH_DrawPage 又把含 $Z 的整条跳过（纯接收星换音后屏上不说话）'
 
 elif ctrl == '9':
-    # 破坏 E5：上界判据改回 (uint32_t) 强转，负 el 被钳到末样点
-    old = "        if (el >= (int32_t)total)\n"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old, "        if ((uint32_t)el >= (uint32_t)total)   /* [NEG-CTRL-9] */\n")
-    what = 'DPH_StepKey 上界判据改回 `(uint32_t)el >= total`（E5：一按就跳尾音页）'
-
+    # E5：负 elapsed 合法，上界判据不许把 ▲/▼ 跳到尾（doppler.c:849-851）
+    sub("            if (next_ms < 0) next_ms = 0;\n",
+        "            if (next_ms < 0) next_ms = (total_ms > 0) ? (total_ms - 1) : 0;   /* [NEG-CTRL-9] */\n", 1)
+    what = '把负 elapsed 钳到 total-1（E5：开跑后按 ▲ 一按就跳尾音页）'
 
 elif ctrl == '12':
-    # 破坏 E6（真机第三轮）：把 READY 塞回侧键一的准入相位里。
-    # 只动那一行，不碰换行与括号收尾 —— 多行匹配容易把自己写坏。
-    # 交接-31 之后还得多拆一处：DPH_PttEvent 顶上那道 READY 闸门是侧键一和
-    # PTT 共用的，只塞回侧键一那一行会被它先挡掉，对照就变成假阳性。
-    gate = "    if (bKeyPressed && phase == DPH_READY)"
-    assert s.count(gate) == 1, s.count(gate)
-    s = s.replace(gate, "    if (false && bKeyPressed && phase == DPH_READY)   /* [NEG-CTRL-12] */")
-    adm = "    if ((phase == DPH_RUN || phase == DPH_EXT"
-    assert s.count(adm) == 1, s.count(adm)
-    s = s.replace(adm, "    if ((phase == DPH_RUN || phase == DPH_READY || phase == DPH_EXT   /* [NEG-CTRL-12] */")
-    old = "        if (!(phase == DPH_RUN || phase == DPH_EXT"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old,
-        "        if (!(phase == DPH_RUN || phase == DPH_EXT"
-        " || phase == DPH_READY   /* [NEG-CTRL-12] */")
-    what = '把 DPH_READY 加回侧键一的准入相位（E6：就绪页也能起发）'
+    # 就绪页不在准入相位集合里（doppler.c:140-146）
+    sub("    return (phase == DPH_PHASE_RUN ||\n",
+        "    return (phase == DPH_PHASE_READY ||   /* [NEG-CTRL-12] */\n            phase == DPH_PHASE_RUN ||\n", 1)
+    what = '把 DPH_PHASE_READY 塞回 dph_tx_allowed() 的准入相位（就绪页也能起发）'
 
 elif ctrl == '13':
-    # 破坏 E9（第三轮形态）：把“只按过才画 3 秒”那套塞回 DPH_DrawPage。
-    # 用 chr(34)/chr(10) 拼，不在本文件里写反斜杠转义 —— 两层 heredoc 太容易写坏。
-    Q = chr(34)
-    old = "        if (it->font == 4u)"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old,
-        "        if (strstr(it->text, " + Q + "$*" + Q + ") != 0) continue;   /* [NEG-CTRL-13] */" + chr(10) + old)
-    what = '把“步进/带宽按过才画”塞回 DPH_DrawPage（E9：不再常驻）'
-
-elif ctrl == '14':
-    # 破坏交接-31 的第一条："ready 界面 PTT 不许发射"。要两处一起拆才算破坏：
-    # ① 拆掉 DPH_PttEvent 顶上那道 READY 闸门；② 把 DPH_READY 塞回 PTT 的准入相位。
-    old = "    if (bKeyPressed && phase == DPH_READY)"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old, "    if (false && bKeyPressed && phase == DPH_READY)   /* [NEG-CTRL-14] */")
-    old2 = "    if ((phase == DPH_RUN || phase == DPH_EXT"
-    assert s.count(old2) == 1, s.count(old2)
-    s = s.replace(old2, "    if ((phase == DPH_RUN || phase == DPH_READY || phase == DPH_EXT   /* [NEG-CTRL-14] */")
-    what = '拆掉就绪页 PTT 的闸门并把 DPH_READY 塞回准入（交接-31：就绪页又能发射）'
+    # 步进/带宽必须常驻（doppler.c:1260-1267）
+    sub("        if (it->font == 4) {\n            DPH_Progress(it->x, (int16_t)it->y);\n            continue;\n        }\n",
+        "        if (strstr(it->text, \"$*\") != NULL) continue;   /* [NEG-CTRL-13] */\n        if (it->font == 4) {\n            DPH_Progress(it->x, (int16_t)it->y);\n            continue;\n        }\n", 1)
+    what = '让含 $* 的步进/带宽整条永不绘制（E9：按过才有）'
 
 elif ctrl == '15':
-    # 破坏交接-31 的第三条：RUN 时间轴的方向。▲ 改回 +1（往前）。
-    old = "    int32_t dir = (Key == KEY_UP) ? -1 : 1;"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old, "    int32_t dir = (Key == KEY_UP) ? 1 : -1;   /* [NEG-CTRL-15] */")
-    what = '把 ▲▼ 的方向反回去（▲ 又变成往前推时间轴）'
+    sub("    int32_t dir = (Key == KEY_UP) ? -1 : 1;",
+        "    int32_t dir = (Key == KEY_UP) ? 1 : -1;   /* [NEG-CTRL-15] */", 1)
+    what = '把 ▲▼ 的时间轴方向反回去（▲ 又变成往前推）'
 
 elif ctrl == '16':
-    # 破坏 CAL-CRC（交接-30 的前置修复）：DPH_LoadCal 的校验一律又覆盖到 crc
-    # 自己 —— 写入侧算的是 crc=0，读出侧 crc 已经有值，两边永远不相等，于是
-    # 每次进页都把 clk_ppm 清 0。s9 的"断电重读仍是 +76"必须变红。
-    old = "    if (c.crc != CRC_Calculate(&c, (uint16_t)offsetof(dph_cal_t, crc)))"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old,
-        "    if (c.crc != CRC_Calculate(&c, (uint16_t)(sizeof(c) - sizeof(c.crc))))   /* [NEG-CTRL-16] */")
-    what = '把 DPH_LoadCal 的 CRC 口径改回"crc 也算进输入"（CAL-CRC：校准永远读不回来）'
-
-elif ctrl == '19':
-    # 破坏 AUTO-ARM 的拒绝反馈（现场报的"倒计时归零、页面不动、只能再短按一次 M"）：
-    # 长按 M 时如果 DPH_AosLeft() < 0（时钟不可信）或者表坏了导致 DPH_PreListen()
-    # 早退（phase 还停在 READY），武装根本置不上，而原来的代码全程静默 ——
-    # 预听页的倒计时照走，到零什么都不发生。s11 的 a 段必须变红。
-    old = ("            else\n"
-           "            {\n"
-           "                arm_refused_until = SCHEDULER_GetTick10ms() + 200u;   /* 2 s */\n"
-           "                gBeepToPlay    = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;\n"
-           "                gUpdateDisplay = true;\n"
-           "            }\n")
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old,
-                  "            else\n"
-                  "            {\n"
-                  "                /* [NEG-CTRL-19] 拒绝反馈被删掉，武装失败又变成静默 */\n"
-                  "            }\n")
-    what = '删掉长按 M 武装失败时的双响/NO ARM 反馈（又回到静默丢武装）'
-
-elif ctrl == '20':
-    # 破坏 AUTO-ARM 的第二道门：手机还占着 PLL（ext_ctrl）时不要把 armed 置真 ——
-    # 定时开始块是 `... && auto_armed && !ext_ctrl`，置真之后倒计时照走、到零不动，
-    # 而短按 M 在 ext_ctrl 下只闪 LOCK。s11 的 b 段必须变红。
-    old = "            if (phase == DPH_PRE && !ext_ctrl && DPH_AosLeft() >= 0)"
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old,
-                  "            if (phase == DPH_PRE && DPH_AosLeft() >= 0)   /* [NEG-CTRL-20] */")
-    what = '手机接管（ext_ctrl）时又允许偷偷武装（到点仍然跑不起来）'
+    # CAL CRC：写入/读出必须同一个口径（doppler.c:313 与 428）
+    sub("cal.crc == crc16_ccitt((const uint8_t *)&cal, offsetof(dph_cal_t, crc)))",
+        "cal.crc == crc16_ccitt((const uint8_t *)&cal, sizeof(cal) - sizeof(cal.crc)))   /* [NEG-CTRL-16] */", 1)
+    what = '把读出侧 CRC 口径改成把 crc 自己也算进输入（校准永远读不回来 → 时钟丢失）'
 
 elif ctrl == '17':
-    # 破坏 TONE-KEYUP 的前一半：PTT 按下时不再把结构体里的亚音预写进芯片，
-    # 只剩 radio.c 那一次（而它读的是被甩回操作员信道的 gCurrentVfo）。
-    # s10 的"CTCSS 744 在 PA 之前落地"必须变红。
-    old = ("            DPH_GuardVfo();\n"
-           "            DPH_ToneApplyChip();\n")
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old,
-                  "            DPH_GuardVfo();\n"
-                  "            /* [NEG-CTRL-17] DPH_ToneApplyChip() 被删掉 */\n")
-    what = '删掉 PTT 按下时的 DPH_ToneApplyChip()（亚音不再早于 PA 落地）'
+    # 亚音必须早于 PA 写进芯片（doppler.c:571-574）
+    sub("        if (cur_tone10 > 0)\n            BK4819_SetCTCSSFrequency(cur_tone10);\n",
+        "        if (0)   /* [NEG-CTRL-17] 亚音不再预写进芯片 */\n            BK4819_SetCTCSSFrequency(cur_tone10);\n", 1)
+    what = '删掉 PTT 按下时的 BK4819_SetCTCSSFrequency（亚音又晚于 PA 落地）'
 
-elif ctrl == '18':
-    # 破坏 TONE-KEYUP 的后一半：按下 PTT 时不再抢回 VFO 指针，radio.c
-    # 按操作员信道写 67.0 —— s10 的"最后一次 CTCSS 仍是 744"必须变红。
-    old = ("            DPH_GuardVfo();\n"
-           "            DPH_ToneApplyChip();\n")
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old,
-                  "            /* [NEG-CTRL-18] DPH_GuardVfo() 被删掉 */\n"
-                  "            DPH_ToneApplyChip();\n")
-    what = '删掉 PTT 按下时的 DPH_GuardVfo()（指针留在操作员信道，写进 67.0）'
+elif ctrl == '19':
+    # 武装失败必须给反馈（doppler.c:817-821）
+    sub("                    gBeepToPlay = BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL;\n",
+        "                    /* [NEG-CTRL-19] 武装失败的拒绝反馈被删（又变静默） */\n", 1)
+    what = '删掉长按 M 武装失败时的双响（又回到静默丢武装）'
+
+elif ctrl == '20':
+    # 手机接管（ext_ctrl）时不许武装（doppler.c:817）
+    sub("                if (!clock_set || ext_ctrl) {\n",
+        "                if (!clock_set) {   /* [NEG-CTRL-20] ext_ctrl 也允许武装 */\n", 1)
+    what = 'ext_ctrl（手机占着 PLL）时又允许偷偷武装（到点仍然跑不起来）'
 
 elif ctrl == '21':
-    # 破坏 TONE-OFF：把“关”这一站从环里去掉（旧固件就是没有这一站）。
-    # s12 的“第 4 下 = 0（关）”与后两条序列断言必须变红。
-    old = '    ring[ring_n++] = 0u;                       /* "关"自己占一站，见上面注释 */\n'
-    assert s.count(old) == 1, s.count(old)
-    s = s.replace(old, '    /* [NEG-CTRL-21] 环里的“关”站被删掉 */\n')
-    what = '把“关”这一站从音环里删掉（141.3 之后直接跳表值，哑音关不掉）'
+    sub('static const uint16_t ring[] = { 670u, 744u, 1413u, 0u };',
+        'static const uint16_t ring[] = { 670u, 744u, 1413u };   /* [NEG-CTRL-21] "关"站被删掉 */', 1)
+    what = '把"关"这一站从音环里删掉（141.3 之后直接跳表值，哑音关不掉）'
 
 else:
     raise SystemExit('未知对照编号：' + ctrl)
 
-assert s != orig
+assert s != orig, 'patch produced no change'
 io.open(path, 'w', encoding='utf-8', newline='').write(s)
 print('== 破坏方式：' + what)
+
 PY
+then
+    echo "!! 对照 $CTRL 的补丁锚点在当前 App/app/doppler.c 里找不到（doppler.c 又改过，negctl.sh 的 old 串过期）"
+    echo "!! 这是脚本落后，不是固件退步：按现行原文重锚该条 old 串后重跑"
+    exit 2
+fi
 
 echo "== 补丁副本：$NEG/doppler.c（固件源码未动）"
 echo "== 与原件差异："
@@ -340,29 +267,24 @@ diff -u "$APP/app/doppler.c" "$NEG/doppler.c" | sed -n '1,40p' || true
 echo
 
 case "$CTRL" in
-    1) RUN=("s1") ;;
-    2) RUN=("s2") ;;
+    1) RUN=("s11") ;;
+    2) RUN=("s5") ;;
     3) RUN=("s3") ;;
     4) RUN=("s4") ;;
-    5) RUN=("s1") ;;
     6) RUN=("s5") ;;
-    7) RUN=("s6") ;;
     8) RUN=("s6") ;;
     9) RUN=("s7") ;;
     12) RUN=("s5") ;;
     13) RUN=("s7") ;;
-    14) RUN=("s5") ;;
     15) RUN=("s7") ;;
     16) RUN=("s9") ;;
     17) RUN=("s10") ;;
-    18) RUN=("s10") ;;
     19) RUN=("s11") ;;
     20) RUN=("s11") ;;
     21) RUN=("s12") ;;
 esac
 # 注意：别写成 `[ -n "$SCEN" ] && RUN=("$SCEN")` —— MSYS bash 在 set -e 下
-# 会在这里直接退出（trace 到这一行就没了，后面 build.sh 一次都没跑）。1~15
-# 一直是靠"显式传场景名"才没暴露这个坑。
+# 会在这里直接退出（trace 到这一行就没了，后面 build.sh 一次都没跑）。
 if [ -n "$SCEN" ]; then
     RUN=("$SCEN")
 fi

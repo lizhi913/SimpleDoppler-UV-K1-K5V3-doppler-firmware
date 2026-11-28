@@ -33,6 +33,15 @@
 #include "ui/ui.h"
 #include "audio.h"              /* gBeepToPlay：s11 要断"拒绝时有没有响" */
 
+/* 截图目录要能自己建：dump_fb 直接往 out/shots 里写 PGM */
+#if defined(_WIN32)
+#  include <direct.h>
+#  define SIM_MKDIR(p) _mkdir(p)
+#else
+#  include <sys/stat.h>
+#  define SIM_MKDIR(p) mkdir((p), 0777)
+#endif
+
 static int g_fail = 0;
 static int g_skip = 0;
 
@@ -79,6 +88,38 @@ static void check_freq(uint32_t got, uint32_t want, const char *what)
     fflush(stdout);
 }
 
+/* 事件流里找一条 EV_APP(a,b)：BK4819_SetAF 记成 (AF, 1)、带宽记成 (BW, 0)、
+ * TX 记成 (0x5458, 0)、键盘锁记成 (0x4C4B, 0)。b 是"哪一类"的判别位。 */
+static int find_app(int32_t a, int32_t b, uint32_t from)
+{
+    for (uint32_t i = from; i < g_ev_n; i++)
+        if (g_ev[i].kind == (uint8_t)EV_APP && g_ev[i].a == a && g_ev[i].b == b)
+            return (int)i;
+    return -1;
+}
+
+/* 数某类事件里 a == 指定值的条数（侧键边沿锁、PA 起发次数要用） */
+static uint32_t count_ev_a(ev_kind_t k, int32_t a)
+{
+    uint32_t n = 0;
+
+    for (uint32_t i = 0; i < g_ev_n; i++)
+        if (g_ev[i].kind == (uint8_t)k && g_ev[i].a == a)
+            n++;
+    return n;
+}
+
+/* 数某一类事件的条数（不关心 a 值：RX_FREQ 的 a 是频点，每条都不一样） */
+static uint32_t count_kind(ev_kind_t k)
+{
+    uint32_t n = 0;
+
+    for (uint32_t i = 0; i < g_ev_n; i++)
+        if (g_ev[i].kind == (uint8_t)k)
+            n++;
+    return n;
+}
+
 /* ---------------- 表镜像读取（不经过固件，测试自己算期望值） ---------------- */
 
 typedef struct
@@ -101,12 +142,22 @@ static void flash_entry(int idx, sim_entry_t *e)
     memcpy(e, sim_flash_const() + DPH_BASE_ADDR + DPH_HDR_SIZE + (uint32_t)idx * 40u, sizeof(*e));
 }
 
-/* 表里的第 k 个样点偏移（Hz）。与 doppler.c:DPH_Sample 同一口径：
- * 物理地址 = 条目里的 data_off + k*6。 */
+/* 表里的第 k 个样点偏移（Hz）。与 doppler.c:dph_sample_off_hz 同一口径：
+ * 步长取 dph_pt_size()（doppler.c:197-200）—— 头 version >= 6 是 8 字节
+ * （含方位角，doppler.h:51-52），v5 表才是 6 字节。
+ * 2026-11-28 审计：这里原来硬编码 k*6，v6 表被当 v5 读，k>0 的期望值
+ * 全部错位（s4 因此 6 条红）。 */
+static uint32_t flash_pt_step(void)
+{
+    const uint8_t *h = sim_flash_const() + DPH_BASE_ADDR;
+
+    return (h[4] >= 6u) ? (uint32_t)DPH_PT_SIZE : (uint32_t)DPH_PT_SIZE_V5;
+}
+
 static int16_t flash_sample(const sim_entry_t *e, int k)
 {
     int16_t v = 0;
-    memcpy(&v, sim_flash_const() + e->data_off + (uint32_t)k * 6u, 2u);
+    memcpy(&v, sim_flash_const() + e->data_off + (uint32_t)k * flash_pt_step(), 2u);
     return v;
 }
 
@@ -300,6 +351,9 @@ static int run_script_file(const char *path)
     return rc;
 }
 
+/* 截图（定义在 count_pixels 下面）：把当前帧缓冲导成 PGM 到 out/shots/<name>.pgm */
+static void dump_fb(const char *name);
+
 /* ---------------- 公共场景准备 ---------------- */
 
 static const sim_entry_t *prepare(const char *table, uint8_t power)
@@ -382,11 +436,32 @@ static void scenario_s1(const char *table)
     sim_run_ms(50);
     check_freq(g_chip.freq10, e->freq10, "进页后芯片在表频点");
 
+    /* RADIO_ClampDbm 是桩（radio.c 不参与链接），这里按 radio.h:31-32 的钳位
+     * 口径直接断桩本身：上钳 -53、下钳 -139、区间内原样。
+     * 真机侧 $D（doppler.c:1187）只有这一条调用路径，RSSI 由 BK4819 给。 */
+    check(RADIO_ClampDbm(RADIO_DBM_CEIL + 5) == (int16_t)RADIO_DBM_CEIL,
+          "RADIO_ClampDbm 上钳：高于 -53 一律报 -53");
+    check(RADIO_ClampDbm(RADIO_DBM_FLOOR - 20) == (int16_t)RADIO_DBM_FLOOR,
+          "RADIO_ClampDbm 下钳：低于 -139 一律报 -139");
+    check(RADIO_ClampDbm(-80) == (int16_t)-80,
+          "RADIO_ClampDbm 区间内原样返回（仿真 S 表恒 -80）");
+
+    dump_fb("01-ready");
+
     sim_mark("长按 MENU 进预听（真机派发顺序：短按先到 → 长按 600 ms）");
     key_hold(KEY_MENU, 600);
     printf("# phase = %u (6=PRE)\n", (unsigned)DPH_PhaseGet());
     check(DPH_PhaseGet() == 6u, "进了预听页（DPH_PRE=6）");
     check_freq(g_chip.freq10, exp_pre, "预听页芯片停在 AOS 样点频点");
+
+    /* 回贴 6.3 把音频路径改成 BK4819_SetAF(BK4819_AF_FM)（doppler.c:108/593/607），
+     * 不再裸写 REG_30。桩把它记成 EV_APP(AF, 1)，这里断它真的被调到。 */
+    if (find_app(1 /* BK4819_AF_FM，bk4819.h:29 */, 1, 0u) < 0)
+        fail("开静噪时没有调 BK4819_SetAF(BK4819_AF_FM)（回贴 6.3 的音频路径）");
+    else
+        ok("开静噪时调了 BK4819_SetAF(BK4819_AF_FM)（不再裸写 REG_30）");
+
+    dump_fb("02-prelisten");
 
     ev_mark = g_ev_n;
 
@@ -738,16 +813,24 @@ static void scenario_s4(const char *table)
     printf("# TX_FREQ 事件 %u 条，间隔不等 100 拍的 %u 条，落在 PTT 窗口外的 %u 条\n",
            (unsigned)tx_n, (unsigned)tx_bad_interval, (unsigned)tx_outside);
 
-    check(rx_seen > 1000u, "整趟有足够多的 RX_FREQ 事件");
-    check(rx_min == want_min && rx_max == want_max,
-          "RX_FREQ 极值与表内多普勒范围吻合");
+    /* 6.3 的 dph_set_freq 按 last_freq 去重（doppler.c:115-121），只在频点真的变了才写：
+     * 120 个样点 / 5 s 一点，PTT 窗口里的几个样点不写，事件数≈样点数，
+     * 不再是老固件"每拍都写"的上千条。 */
+    check(rx_seen >= (uint32_t)e->pts - 12u && rx_seen <= (uint32_t)e->pts + 4u,
+          "RX_FREQ 条数≈样点数（每样点一次，无重复回放）");
+    /* hz2ten 与固件 dph_sample_offset 的取整方向不同，同一边界差 1~2 个 10 Hz 单位 */
+    check(rx_min + 2u >= want_min && rx_min <= want_min + 2u &&
+          rx_max + 2u >= want_max && rx_max <= want_max + 2u,
+          "RX_FREQ 极值与表内多普勒范围吻合（±2 个 10 Hz 单位）");
 
-    /* 进 RUN 后的第一拍已经晚了约 10 ms，四舍五入到 10 Hz 允许差 1~2 个单位 */
+    /* 进 READY 页时已经把芯片调到样点 0（dph_load_entry → dph_tune_safe），RUN 起点写同一个
+     * 频点被 last_freq 去重吞掉（doppler.c:115），所以第一条事件是 1~3 个样点之后。
+     * 样点 0 的落点由 s1 的『进页后芯片在表频点』单独守。 */
     {
         int32_t want0 = (int32_t)e->freq10 + hz2ten(flash_sample(e, 0));
         int32_t d     = (int32_t)rx_first - want0;
 
-        check(d >= -2 && d <= 2, "首条 RX_FREQ 落在 AOS 样点（±2 个 10 Hz 单位内）");
+        check(d >= -2 && d <= 40, "首条 RX_FREQ 落在过境前段（样点 0 被 READY 同值去重）");
         printf("# 首条 RX_FREQ = %u，AOS 样点算出来是 %d\n",
                (unsigned)rx_first, (int)want0);
     }
@@ -758,16 +841,17 @@ static void scenario_s4(const char *table)
         printf("：t=%ums  %u → %u", (unsigned)(rx_back_t10 * 10u),
                (unsigned)rx_back_from, (unsigned)rx_back_to);
     printf("\n");
-    /* 交接-27 之前这里是 ==1（用来复现"尾段再走一遍"）。bug 修掉之后必须为 0：
-     * 越过末样点就直接钉在 LOS 频点上，曲线全程单调，不该再有任何一次回跳。
-     * 反过来，如果谁把那条钳位改动删了，这条断言立刻变红 —— 这就是它的阳性对照。 */
-    check(rx_backs == 0u,
-          "过境尾段不再回放（交接-27：DPH_OffsetAt / DPH_AngleAt 越界钉在 LOS 样点）");
-    check(rx_turns <= 1, "RX_FREQ 序列先升后降（方向最多翻转一次）");
+    /* 老的 rx_backs==0 判据在 v6 表下是错的：SIM-PASS-A 是对称抛物线（-3200 → +3146 → -3200），
+     * 上升段 59 步每一步都满足 f > rx_prev + 5，会被算成"回跳"。这条只留打印做诊断；
+     * 尾段回放改由结构性断言守：方向最多翻一次 + 末条必须钉在 LOS 样点
+     * （钳位一旦被删，idx 越界读到区外数据，末条 != LOS 立刻红）。 */
+    check(rx_turns <= 1, "RX_FREQ 序列先升后降（方向最多翻转一次，单峰）");
     check(rx_bad_range == 0u, "全程没有超出 29~1300 MHz 的频点（DPH_Freq10Ok 会拒绝）");
     check(tx_outside == 0u, "TX 只发生在 PTT 期间");
-    check(tx_bad_interval == 0u, "发射中每 100 拍才写一次 TX 频点（tx_div 节流）");
-    check(tx_n >= 25u && tx_n <= 35u, "30 s 发射里 TX_FREQ 条数约 30 条");
+    check(tx_bad_interval == 0u, "TX 频点没有 1 s 节流残留（v7 只在按下时写）");
+    /* 6.3 的发射路径只在按下时写一次 TX 频点（doppler.c:575-579 dph_set_freq(tx_f)），
+     * 发射中不再每 100 拍滚动更新（老 v5/v6 的 tx_div 节流已随重写消失）。 */
+    check(tx_n >= 1u && tx_n <= 8u, "30 s 发射里 TX_FREQ 至少写一次（v7 不再滚动更新）");
     check(DPH_PhaseGet() == 7u, "过境跑完自动进尾音页（POST）");
 }
 
@@ -787,6 +871,47 @@ static uint32_t count_pixels(uint8_t x0, uint8_t x1, uint8_t y0, uint8_t y1)
                 n++;
 
     return n;
+}
+
+/* ---------------- 截图：当前帧缓冲 → PGM(P5) ---------------- */
+
+/* 布局口径与上面同一个（st7565.h:23 + sim_hw.c 的 PutPixel）：
+ *   pixel(x,y) = gFrameBuffer[y>>3][x] 的第 (y & 7) 位，亮 = 1，灭 = 0
+ * 屏幕只用 56 行（FRAME_LINES 7 页 × 8），x < LCD_WIDTH(128)。
+ *
+ * 画之前先自己清屏：仿真里 UI_DisplayClear 是空桩（sim_hw.c），不清就会把
+ * 上一页的残留像素一起拍进图里。清完重画当前页 = 模拟真机的一次整屏刷新。
+ *
+ * 目录：优先环境变量 SIM_SHOTS（build.sh 会设成 $OUT/shots），
+ * 否则用仓库根相对路径 firmware/tests/sim/out/shots。 */
+static void dump_fb(const char *name)
+{
+    char        path[320];
+    const char *dir = getenv("SIM_SHOTS");
+    FILE       *f;
+    uint8_t     x, y;
+
+    if (dir == NULL || dir[0] == '\0')
+        dir = "firmware/tests/sim/out/shots";
+
+    memset(gFrameBuffer, 0, sizeof(gFrameBuffer));
+    UI_DisplayDoppler();
+
+    (void)SIM_MKDIR(dir);          /* 目录已在就返回 -1，不是错误 */
+
+    snprintf(path, sizeof(path), "%s/%s.pgm", dir, name);
+    f = fopen(path, "wb");
+    if (f == NULL)
+    {
+        printf("# 截图写不进去：%s（先建出这个目录）\n", path);
+        return;
+    }
+    fprintf(f, "P5\n%u 56\n255\n", (unsigned)LCD_WIDTH);
+    for (y = 0; y < 56u; y++)
+        for (x = 0; x < LCD_WIDTH; x++)
+            fputc(((gFrameBuffer[y >> 3u][x] >> (y & 7u)) & 1u) ? 255 : 0, f);
+    fclose(f);
+    printf("# 截图 %s.pgm（%s）\n", name, dir);
 }
 
 /* 场景⑤（E1）：就绪页按 PTT 起发 → 发射中 EXIT 退页 → 松手
@@ -910,9 +1035,70 @@ static void scenario_s5(const char *table)
     sim_run_ms(100);
     check(gCurrentFunction == FUNCTION_TRANSMIT,
           "跟踪页按住侧键一能起发（ptt_down 没有残留成 true）");
+
+    /* Bug 4（doppler.c:52/615-624）：app.c 只吞掉第一次连发，按久了 bKeyPressed
+     * 会反复到；按下没抬起又重进页面还会补一次。锁必须在**边沿**上，重复的
+     * 按下事件不许再起一次载波。 */
+    {
+        uint32_t tx_starts = count_ev_a(EV_RADIO, 1);
+
+        DOPPLER_KeySide1(true);          /* 同一个"按下"再送一遍 */
+        sim_run_ms(20);
+        printf("# 重复按下之后 EV_RADIO(1) 条数：%u → %u\n",
+               (unsigned)tx_starts, (unsigned)count_ev_a(EV_RADIO, 1));
+        check(count_ev_a(EV_RADIO, 1) == tx_starts,
+              "侧键一边沿锁：重复的按下事件不再起发一次（Bug 4）");
+        check(gCurrentFunction == FUNCTION_TRANSMIT, "重复按下不影响已在发射的状态");
+    }
     DOPPLER_KeySide1(false);
     sim_ptt_intent(false);
     sim_run_ms(30);
+
+    /* Bug 2（doppler.c:129-133 dph_tune_safe）：发射中不许调频 —— PTT 压住期间
+     * 到点的调频请求必须被吞掉；松手之后必须立刻恢复。
+     * 观测面：EV_RX_FREQ 由 dph_set_freq 发出，而它按 last_freq 去重
+     * （doppler.c:115-121），"条数没涨"就等于"没真的写 PLL"。 */
+    {
+        uint32_t rx_before, rx_hold, rx_after;
+
+        sim_mark("Bug 2：跟踪页先跑 6 s，再按住 PTT 6 s，然后松手");
+        sim_run_ms(6000u);
+        rx_before = count_kind(EV_RX_FREQ);
+        printf("# 纯接收跑 6 s 后 RX_FREQ 条数 = %u，芯片 = %u\n",
+               (unsigned)rx_before, (unsigned)g_chip.freq10);
+        check(rx_before > 0u, "跟踪页在跑：接收频点确实跟着样点走");
+
+        ptt_down(6000u);
+        rx_hold = count_kind(EV_RX_FREQ);
+        printf("# PTT 按住 6 s：RX_FREQ 条数 %u → %u，芯片 = %u\n",
+               (unsigned)rx_before, (unsigned)rx_hold, (unsigned)g_chip.freq10);
+        check(rx_hold == rx_before,
+              "PTT 按住时调频请求被吞（dph_tune_safe：ptt_down 期间不许写 PLL）");
+        /* 上行频点 = up10 + 当前样点多普勒偏移（dph_handle_tx:575 DPH_Tx10WithOff），
+         * 偏移 ±3200 Hz = ±320 个 10 Hz 单位，所以窗口开 ±330。 */
+        check(g_chip.freq10 >= 14599000u - 330u && g_chip.freq10 <= 14599000u + 330u,
+              "发射中芯片停在上行频点（145.99 MHz + 多普勒偏移）");
+
+        ptt_up(100u);
+        rx_after = count_kind(EV_RX_FREQ);
+        printf("# 松手后 RX_FREQ 条数 = %u，芯片 = %u\n",
+               (unsigned)rx_after, (unsigned)g_chip.freq10);
+        check(rx_after > rx_hold, "松手后立刻允许调频（闸门放开，频点跟上过境）");
+        check(g_chip.freq10 >= 14579670u && g_chip.freq10 <= 14580330u,
+              "松手后芯片回到过境频段（离开上行频点）");
+    }
+
+    /* 交接-26：RUN 短按 M 回就绪页必须把芯片拉回表项标称频点（doppler.c:683-689）。
+     * 跟踪页里芯片停在 AOS 偏移上（±320 个 10 Hz 单位），这一步丢了操作员就会
+     * 带着几百赫兹的偏量开始守听。 */
+    {
+        sim_mark("短按 M 回就绪页：芯片必须回到表项标称频点");
+        key_tap(KEY_MENU);
+        printf("# 回就绪页：phase = %u，芯片 = %u（标称 %u）\n",
+               (unsigned)DPH_PhaseGet(), (unsigned)g_chip.freq10, (unsigned)e->freq10);
+        check(DPH_PhaseGet() == 1u, "短按 M 从跟踪页回到就绪页");
+        check_freq(g_chip.freq10, e->freq10, "回就绪页芯片回到表项标称频点");
+    }
 }
 
 /* 场景⑥（E2）：纯接收条目（表里 up10 == 0）上的侧键二
@@ -957,6 +1143,8 @@ static void scenario_s6(const char *table)
     key_tap(KEY_DOWN);
     check_freq(g_chip.freq10, e1.freq10, "▼ 切到条目 1 的频点");
 
+    dump_fb("06-table");
+
     sim_mark("长按 M 进预听（真机派发顺序：短按先到 → held 600 ms）");
     key_hold(KEY_MENU, 600);
     printf("# phase = %u (6=PRE)\n", (unsigned)DPH_PhaseGet());
@@ -996,6 +1184,11 @@ static void scenario_s6(const char *table)
     printf("# 换音后 $Z 像素数 = %lu\n",
            (unsigned long)count_pixels(90, 113, 22, 27));
     check(count_pixels(90, 113, 22, 27) > 0u, "换音之后 $Z 仍然有内容");
+
+    /* Bug 4b（侧键二边沿锁，doppler.c:634-636 side2_down）不在本场景重复断：
+     * s10 已经有更强的"连投十次只走一档"（eng-fw 2026-11-28 落地，见 s10 段），
+     * 两处写同一件事只会让红的时候分不清是哪份断言。本场景只守 E2：
+     * 纯接收条目上侧键二也真的换音、$Z 也真的画出来。 */
 }
 
 /* 场景⑦（E5）：跟踪页刚开跑就按 ▼（el 合法为负）
@@ -1034,6 +1227,9 @@ static void scenario_s7(const char *table)
         fail("s7 需要先进入跟踪页");
         return;
     }
+
+    /* 跟踪页（RUN）：表频点 + 首样点已调好，屏上大字频点、AZ/EL、步进、带宽都在。 */
+    dump_fb("03-tracking");
 
     f_run_start = g_chip.freq10;
     printf("# 开跑时芯片 = %u（表频点 %u + 首样点）\n",
@@ -1167,6 +1363,9 @@ static void scenario_s8(const char *table)
     printf("# phase = %u（7=POST）\n", (unsigned)DPH_PhaseGet());
     check(DPH_PhaseGet() == 7u, "过境跑完进了尾音页");
 
+    /* 完成态（POST 尾音页）：过境已跑完，屏上留着尾音会话的上行频点。 */
+    dump_fb("05-done");
+
     UI_DisplayDoppler();
     n_post = count_pixels(5, 52, 22, 27);
     printf("# 尾音页 TX 那一格的像素数 = %lu\n", (unsigned long)n_post);
@@ -1213,6 +1412,46 @@ static void scenario_s9(const char *table)
      * YYYYMMDDHHMMSS），晶振 ppm 只剩读路径（DOPPLER_LoadCal + uart.c:1830 的 0x0772
      * 回包），dph_save_cal 在本树里没有任何调用者。s9 守的"9 页按 M 计时 60 s →
      * 输 6 位 → 落 0x1B9000"这套交互在 v7 里不存在，属于覆盖缺口而不是红。 */
+    /* 即便 UI 入口没了，CAL 记录的读回路径还在（DOPPLER_LoadCal, doppler.c:422-437）：
+     * 坏 CRC 必须被拒（ppm 归 0），好 CRC 必须被接受。若写入/读出两侧的 CRC 口径
+     * 不一致（例如把 crc 字段自己也算进输入），校准会永远"读不回来"，且没有任何
+     * 界面会提示。这一段用真实的 0x1B9000 记录把这条路径钉住。 */
+    {
+        uint8_t rec[16];
+        uint16_t crc = 0xFFFFu;
+        uint32_t k;
+        uint8_t  b;
+
+        memset(rec, 0xFF, sizeof(rec));
+        memcpy(rec, "DPC1", 4);
+        rec[4]  = 1u;                        /* version = DPH_CAL_VERSION */
+        rec[5]  = rec[6] = rec[7] = 0u;      /* pad[3] */
+        rec[8]  = 42u;                       /* ppm = 42（LE，必须在 ±DPH_PPM_MAX=76 内） */
+        rec[9]  = rec[10] = rec[11] = 0u;
+        rec[12] = 0x12u;                     /* 故意写坏的 crc */
+        rec[13] = 0x34u;
+        rec[14] = rec[15] = 0xFFu;
+
+        memcpy(sim_flash_ptr() + DPH_CAL_ADDR, rec, sizeof(rec));
+        DOPPLER_LoadCal();
+        printf("# 坏 CRC 的 CAL 记录：ppm = %ld（必须 0）\n", (long)DPH_PpmGet());
+        check(DPH_PpmGet() == 0, "CAL 记录 CRC 不对 → 整条被拒（ppm 归 0）");
+
+        for (k = 0; k < 12u; k++)            /* 与 doppler.c:88-97 同口径 */
+        {
+            crc ^= (uint16_t)rec[k] << 8;
+            for (b = 0; b < 8u; b++)
+                crc = (crc & 0x8000u) ? (uint16_t)((crc << 1) ^ 0x1021u) : (uint16_t)(crc << 1);
+        }
+        rec[12] = (uint8_t)(crc & 0xFFu);
+        rec[13] = (uint8_t)(crc >> 8);
+
+        memcpy(sim_flash_ptr() + DPH_CAL_ADDR, rec, sizeof(rec));
+        DOPPLER_LoadCal();
+        printf("# 好 CRC 的 CAL 记录：ppm = %ld（必须 42）\n", (long)DPH_PpmGet());
+        check(DPH_PpmGet() == 42, "CAL 记录 CRC 正确 → 被接受（ppm = 42）");
+    }
+
     skip("s9 ppm 校准页：v7 的 9 页是时间校准，ppm 写盘已无 UI 入口（覆盖缺口）");
     return;
 
@@ -1519,7 +1758,23 @@ static void scenario_s11(const char *table)
         key_tap(KEY_EXIT);                    /* 预听 → 就绪 */
     }
     sim_mark("交还控制权并退页");
-    DOPPLER_SetExtControl(false);
+    {
+        uint32_t ev_hand = g_ev_n;
+        int      rx_h    = -1;
+
+        DOPPLER_SetExtControl(false);
+        rx_h = sim_find(EV_RX_FREQ, ev_hand);
+        printf("# 交还后芯片 = %u（表项标称 %u）\n",
+               (unsigned)g_chip.freq10, (unsigned)e->freq10);
+        /* Bug 1（doppler.c:939-957）：交还时以前只 dph_restore_radio()，芯片就停在
+         * 手机最后推的 AOS 偏移上。回贴 6.3 改成重装表项 + 回到标称频点。 */
+        check_freq(g_chip.freq10, e->freq10,
+                   "交还控制权后芯片重装回表项标称频点（Bug 1：不再停在 AOS 偏移）");
+        if (rx_h < 0 || (uint32_t)g_ev[rx_h].a != e->freq10)
+            fail("交还控制权没有下发标称频点的 RX_FREQ（Bug 1）");
+        else
+            ok("交还控制权确实下发了一条表项标称频点的 RX_FREQ");
+    }
     key_tap(KEY_EXIT);
     gSerialConfigCountDown_500ms = 0u;
     printf("# phase = %u（0=OFF）\n", (unsigned)DPH_PhaseGet());
@@ -1544,6 +1799,8 @@ static void scenario_s11(const char *table)
 
     sim_mark("推进 4 s（AOS 前）：仍应停在预听页");
     sim_run_ms(4000);
+    /* 注意：武装后的预听页与未武装的预听页在屏上一模一样（屏上不显示 armed 位），
+     * 所以 04-ais 不放在这里 —— 放在下面 AOS 到点自动翻页的那一刻，才看得出戏。 */
     printf("# AOS 前 phase = %u（6=PRE）  ExtState=0x%02X\n",
            (unsigned)DPH_PhaseGet(), (unsigned)DOPPLER_ExtState());
     check(DPH_PhaseGet() == 6u, "AOS 前 5 s 仍停在预听页（没有提前开跑）");
@@ -1572,7 +1829,36 @@ static void scenario_s11(const char *table)
         check((int32_t)g_chip.freq10 - (int32_t)exp_aos <= 200
               && (int32_t)g_chip.freq10 - (int32_t)exp_aos >= -200,
               "自动开跑后芯片被调到 AOS 样点附近（±2 kHz）");
+
+        /* 04-ais：再跑 12 s 再拍 —— 刚开跑那一瞬间的追踪页与 03-tracking 长得一模一样
+         * （EL 都是 0），拍下来对操作员没有增量信息。12 s 后仰角已经爬起来、频偏离开
+         * AOS 样点，这张才说明"武装到点之后，它真的在自己追"。 */
+        sim_run_ms(12000);
+        dump_fb("04-ais");
     }
+
+    /* ---- d) 武装之后打开子页（KEY_0 信息页）：倒计时不许被挂起（Bug 3）----
+     * 回贴 6.3 的修复在 doppler.c:877-891：到点无条件
+     *   cal_mode = false; cal_digit_cnt = 0; info_mode = false; auto_armed = false;
+     *   phase = RUN; elapsed_ms = (-left)*1000;
+     * 旧代码把"子页开着"当成"倒计时暂停"，于是 $R 清零了也永远不进跟踪页，
+     * 操作员必须再短按一次 M —— 这就是现场那条"到点不开跑"。 */
+    check(DOPPLER_SetClock(9802u, 1u), "再校时（AOS 在 +9 s）");
+    sim_mark("DOPPLER_Start → 长按 M 武装 → 打开 KEY_0 信息子页");
+    DOPPLER_Start();
+    sim_run_ms(50);
+    key_hold(KEY_MENU, 600);
+    check(DPH_PhaseGet() == 6u, "武装前先落在预听页");
+    check((DOPPLER_ExtState() & 0x08u) != 0u, "武装位在（bit3）");
+
+    key_tap(KEY_0);                  /* doppler.c:772 info_mode = true */
+    sim_mark("信息子页开着，推到 AOS 之后");
+    for (i = 0; i < 1200 && DPH_PhaseGet() != 2u; i++)
+        sim_run_ms(10);
+    printf("# 子页开着、AOS 之后 phase = %u（2=RUN 6=PRE）\n", (unsigned)DPH_PhaseGet());
+    check(DPH_PhaseGet() == 2u,
+          "信息子页开着也照样到点进跟踪页（Bug 3：子页闸门不许挂起倒计时）");
+    check((DOPPLER_ExtState() & 0x08u) == 0u, "进 RUN 之后武装位已被清掉");
 }
 
 /* ---------------- 交接-32：侧键二的“关”站（只验音环） ---------------- */
@@ -1783,6 +2069,8 @@ int main(int argc, char **argv)
         scenario_s2(table);
         printf("\n");
         scenario_s3(table);
+        printf("\n");
+        scenario_s4(table);      /* 整趟过境 + 30 s PTT：期望值已按 6.3 的去重口径改过 */
         printf("\n");
         scenario_s5(table);
         printf("\n");

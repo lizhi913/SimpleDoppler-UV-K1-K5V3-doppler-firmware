@@ -34,21 +34,21 @@ bash tests/sim/negctl.sh 1..20     # 阳性对照：在副本上破坏一条修�
 | 路径 | 干什么 |
 |---|---|
 | `build.sh` | 编译 doppler.c + 桩 + 场景，跑一个场景 |
-| `mktable.py` | 造一张 v5 合规表到 `data/table_sim.bin`（65,536 B，0x162000..0x172000） |
+| `mktable.py` | 造一张 v6 表到 `data/table_sim.bin`（65,536 B；头 16 B + 条目 2×40 B；样点区 0x1BB000 = BASE+0x1000，每样点 8 B 含方位角 `<hBHbH`） |
 | `negctl.sh` | 阳性对照：复制一份 doppler.c 到 `out/neg/` 打补丁，用 `DOPPLER_SRC` 编它 |
 | `include/sim.h` | 事件枚举、虚拟时钟、flash/芯片模型、断言查询 API |
 | `include/scheduler.h` | shim：`SCHEDULER_*`（真头引 MCU） |
 | `include/driver/gpio.h` | shim：`GPIO_PIN_*` + 函数声明 |
 | `include/apps/app_overlay.h` | shim：只留 `APP_REGION_*` / `APP_SLOT_*` |
 | `include/audio.h` | 真实 `App/audio.h` 的整份副本（它 include `driver/gpio.h`，必须同级才解析到 shim） |
-| `src/sim_hw.c` | 46 个未定义符号的桩：BK4819 / PY25Q16 / RADIO / GUI / ST7565 / UI / CRC / FREQUENCY … |
+| `src/sim_hw.c` | 桩层（全部 40 个非 libc 未定义符号，`nm -u out/doppler.o` 对得上）：BK4819 / PY25Q16 / RADIO / GUI / ST7565 / UI / CRC / FREQUENCY … |
 | `src/sim_main.c` | 场景运行器 + 按键脚本解释器 + 断言 |
 
 其余头文件（doppler.h / settings.h / radio.h / frequencies.h / misc.h / dcs.h …）全部
 用上游真头，`-I tests/sim/include` 只抢在 `-I App` 前面顶掉上面那 4 个。
 
-**固件源码零改动**：`git -C 固件源码/uvk1-v6.3.0 diff --stat -- App/app/doppler.c`
-至今仍是交接-26 留下的 `49 insertions(+), 11 deletions(-)`。
+**固件源码零改动**：6.3 回贴已经进基线，`git diff --stat -- firmware/App/app/doppler.c`
+现在输出为空。仿真只读它；`DOPPLER_SRC` 只作用在 `out/neg/` 那份副本上（阳性对照用）。
 
 ## 事件流
 
