@@ -51,6 +51,8 @@ static bool         ptt_down       = false;
 static bool         so50_tx        = false;
 /* Bug 4: edge latch for DOPPLER_KeySide1() — a held key must fire once */
 static bool         side1_down     = false;
+/* Bug 4b: same latch for DOPPLER_KeySide2() — the tone ring must step once per press */
+static bool         side2_down     = false;
 static uint16_t     ext_tone10     = 0;
 static uint8_t      saved_power    = 0;
 static uint32_t     saved_rx_freq  = 0;
@@ -486,6 +488,7 @@ void DOPPLER_Start(void)
        swallow the next real press on the rebuilt page. Safe to clear unconditionally:
        any latch that still matters was accompanied by a carrier, released just above. */
     side1_down = false;
+    side2_down = false;
     DOPPLER_LoadCal();
     dph_save_radio();
     if (gTxVfo)
@@ -625,6 +628,12 @@ void DOPPLER_KeySide1(bool bKeyPressed)
 
 void DOPPLER_KeySide2(bool bKeyPressed)
 {
+    /* Bug 4b: the key stack replays bKeyPressed (auto-repeat past the first window, plus
+       a press that was never released on this page). The ring steps on every delivery, so
+       it would walk a full lap by itself. Act on the edge only. */
+    if (bKeyPressed == side2_down)
+        return;
+    side2_down = bKeyPressed;
     if (!bKeyPressed || !hdr_valid)
         return;
     static const uint16_t ring[] = { 670u, 744u, 1413u, 0u };
@@ -758,6 +767,7 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             GENERIC_Key_PTT(false);
         }
         side1_down = false; /* Bug 4: side1 release will never reach this page again */
+        side2_down = false; /* Bug 4b: same for the ring key */
         dph_set_squelch(false);
         ext_ctrl = false;
         ext_page = false;

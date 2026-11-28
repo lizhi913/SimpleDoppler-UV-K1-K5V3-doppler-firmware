@@ -1346,6 +1346,30 @@ static void scenario_s10(const char *table)
            (unsigned)tone_before, (unsigned)tone_after);
     check(tone_after != tone_before, "侧键二在跟踪页确实改了上行亚音");
 
+    /* Bug 4b：按键栈会把 bKeyPressed 反复投递（按住超过首个自动重复窗口，或跨页
+       按住被重放）。音环每收到一次就跳一档，没有沿锁时连投十次会自己转两圈半。
+       这里连投十次真值、中间不给 false：第一下合法换一档，后九下必须一动不动。 */
+    sim_mark("侧键二连投 10 次 bKeyPressed=true（Bug 4b：只许走一档）");
+    {
+        uint16_t t_first = 0u;
+        uint16_t t_start = DOPPLER_ExtToneGet();
+        int k, extra_moves = 0;
+
+        for (k = 0; k < 10; k++)
+        {
+            DOPPLER_KeySide2(true);
+            if (k == 0)
+                t_first = DOPPLER_ExtToneGet();
+            else if (DOPPLER_ExtToneGet() != t_first)
+                extra_moves++;
+        }
+        printf("# 连投十次：%u → %u，后九次里又动了 %d 次\n",
+               (unsigned)t_start, (unsigned)t_first, extra_moves);
+        check(t_first != t_start, "连投十次里第一下确实换了一档");
+        check(extra_moves == 0, "连投十次的其余九次不再改音（Bug 4b：缺沿锁会自转音环）");
+        DOPPLER_KeySide2(false);            /* 手指最后抬起，锁归位 */
+    }
+
     for (i = 0; i < 5 && DOPPLER_ExtToneGet() != 744u; i++)
         side2();
     printf("# 绕回 74.4：现在是 %u\n", (unsigned)DOPPLER_ExtToneGet());
