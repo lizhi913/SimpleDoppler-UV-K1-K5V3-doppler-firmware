@@ -252,11 +252,13 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 - **v5→v6 协议漂移（最高优先）[读码]**：固件权威 `firmware/App/app/doppler.h`（`DPH_VERSION 6u`、`DPH_PT_SIZE 8u`、
   `DPH_BASE_ADDR 0x001BA000`）；PC `pctool/app/doppler_core.py:30/33/814` 仍是 5/6/`"<hBHb"`；APP
   `app/.../TableFormat.kt:33/54` 仍是 5/0x162000；`firmware/tests/sim/mktable.py:23` 是 `'<hBHb'`。
-  **已解决 2026-11-28**：PC/APP/夹具全升 v6（`DPH_VERSION 6` / `DPH_PT 8` / `"<hBHbH"`），金样本 `table_v6.golden.bin` 5,368 B md5 `1e0aa9791605e39475e89db6fdd4d539`；层1 三端 PT 8/8/8 与 VERSION 6/6/6 一致，`b_accept.py` exit 0，sim `RESULT: OK`。
+  **金样本覆盖缺口（2026-11-28 记）**：`table_v6.golden.bin` 的 az 字节对全是 `00`（PC 侧这批 look 的方位角本来是 0），所以 az 只验了「写进去是 0」，没验「非零来回」。要补高强度覆盖，得让 `app/tools/gen_golden.py` 喂一组非零 az（如 10/200/359）重生成一份 `table_v6_az.golden.bin` 再做逐字节对比。
+
+**已解决 2026-11-28**：PC/APP/夹具全升 v6（`DPH_VERSION 6` / `DPH_PT 8` / `"<hBHbH"`），金样本 `table_v6.golden.bin` 5,368 B md5 `1e0aa9791605e39475e89db6fdd4d539`；层1 三端 PT 8/8/8 与 VERSION 6/6/6 一致，`b_accept.py` exit 0，sim `RESULT: OK`。
 - 排版器 defaultModel 与固件 `doppler_layout.h` 不同步（固件多 20 条 / 编辑器多 25 条），verify_layout 报 4 条漂移 [实测 v7 前旧树同样报，不是搬迁引入]。
 - 6.3 → 7.0 两棵 `doppler.c` 忽略空白仅差 52 行（2,527 是缩进假象）（`_park/固件源码/uvk1-v6.3.0`，只读）[实测 diff]。
   当年没并：7.0 的 `doppler.c` 不是重写：已在新分支 `exp/paste-63-doppler` 回贴 6.3 版 + 补 `RADIO_ClampDbm`，待编译与真机验。
-- `firmware/tests/sim/negctl.sh:34` 仍写死 6.3 路径（`FW=` 只对 build.sh 生效）。
+- ~~`negctl.sh` 写死 6.3 路径~~ **已核实为误报（2026-11-28）**：`negctl.sh:32-35` 是 `SIM=$(cd $(dirname …))` 相对解析，全树 `*.sh`/`*.bat` grep `6.3`/`uvk1`/`firmware-6` 命中 0 条。
 - 双键同按（决定不修）；APK 1.5 写的表判 `BAD LAYOUT`；zip 内 bin 仍是 6.3 的 `29b0684e…`。
 - 手机交还后停在 AOS 偏移（`DOPPLER_SetExtControl` 末尾）；`DPH_TuneSafe` 只看 `gCurrentFunction`；
   `sub != 0` 时武装倒计时被挂起；侧键一长按可能重复回调；`DPH_Enter()` 不清 `ptt_down`。
