@@ -47,6 +47,17 @@ VFO_Info_t    *gCurrentVfo;
 DCS_CodeType_t gCurrentCodeType;
 VfoState_t     VfoState[2];
 
+/* 自 archive/firmware-6.3.0/App/radio.c:61-69 回贴：唯一一处 dBm 钳位。 */
+int16_t RADIO_ClampDbm(int16_t dbm)
+{
+    if (dbm > RADIO_DBM_CEIL)
+        dbm = RADIO_DBM_CEIL;
+    else if (dbm < RADIO_DBM_FLOOR)
+        dbm = RADIO_DBM_FLOOR;
+
+    return dbm;
+}
+
 const char gModulationStr[MODULATION_UKNOWN][4] = {
     [MODULATION_FM]="FM",
     [MODULATION_AM]="AM",

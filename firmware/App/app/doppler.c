@@ -103,7 +103,7 @@ static void dph_set_squelch(bool open)
     if (open) {
         gEnableSpeaker = true;
         AUDIO_AudioPathOn();
-        BK4819_WriteRegister(BK4819_REG_30, 0x0000);
+        BK4819_SetAF(BK4819_AF_FM);
     } else {
         gEnableSpeaker = false;
         AUDIO_AudioPathOff();
@@ -559,7 +559,7 @@ static void dph_handle_tx(bool pressed, bool is_so50)
                 if (sql_open) {
                     gEnableSpeaker = true;
                     AUDIO_AudioPathOn();
-                    BK4819_WriteRegister(BK4819_REG_30, 0x0000);
+                    BK4819_SetAF(BK4819_AF_FM);
                 }
             }
         } else {
@@ -573,7 +573,7 @@ static void dph_handle_tx(bool pressed, bool is_so50)
                 if (sql_open) {
                     gEnableSpeaker = true;
                     AUDIO_AudioPathOn();
-                    BK4819_WriteRegister(BK4819_REG_30, 0x0000);
+                    BK4819_SetAF(BK4819_AF_FM);
                 }
             }
         }
@@ -698,7 +698,15 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
     }
 
     if (Key == KEY_EXIT) {
-        if (phase == DPH_PHASE_PRE || phase == DPH_PHASE_RUN || phase == DPH_PHASE_POST || phase == DPH_PHASE_DONE) {
+        if (phase == DPH_PHASE_RUN) {
+            phase = DPH_PHASE_DONE;
+            auto_armed = false;
+            post_idle_10ms = 0;
+            dph_set_squelch(false);
+            gUpdateDisplay = true;
+            return;
+        }
+        if (phase == DPH_PHASE_PRE || phase == DPH_PHASE_POST || phase == DPH_PHASE_DONE) {
             phase = DPH_PHASE_READY;
             auto_armed = false;
             post_idle_10ms = 0;
@@ -801,6 +809,7 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 
 void DOPPLER_Tick10ms(void)
 {
+    dph_set_squelch(phase == DPH_PHASE_PRE || phase == DPH_PHASE_RUN || phase == DPH_PHASE_POST);
     uptime_10ms++;
     if (++clk_sub_10ms >= 100u) {
         clk_sub_10ms = 0;
@@ -1075,7 +1084,12 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
                 break;
             }
             case 'x': sprintf(tmp, "%s", ptt_down || so50_tx ? "TX" : "RX"); break;
-            case 'C': sprintf(tmp, "%02u:%02u:%02u", (unsigned)((clk_sec / 3600u) % 24u), (unsigned)((clk_sec / 60u) % 60u), (unsigned)(clk_sec % 60u)); break;
+            case 'C': {
+                int32_t rem = (int32_t)cur_entry.dur_s - (elapsed_ms / 1000);
+                if (rem < 0) rem = 0;
+                sprintf(tmp, "%02d:%02d", (int)(rem / 60), (int)(rem % 60));
+                break;
+            }
             case '!': sprintf(tmp, "M:RUN"); break;
             case '>': sprintf(tmp, "%s%d", cal_ppm >= 0 ? "+" : "", (int)cal_ppm); break;
             case '#': sprintf(tmp, "%s", DPH_FW_TAG); break;
@@ -1107,7 +1121,7 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
                 break;
             }
             case 'D': {
-                int16_t dbm = BK4819_GetRSSI_dBm() + (gRxVfo ? dBmCorrTable[gRxVfo->Band] : 0);
+                int16_t dbm = RADIO_ClampDbm(BK4819_GetRSSI_dBm() + (gRxVfo ? dBmCorrTable[gRxVfo->Band] : 0));
                 sprintf(tmp, "%d", (int)dbm);
                 break;
             }
@@ -1120,7 +1134,12 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
             }
             case 'I': sprintf(tmp, "------"); break;
             case 'J': sprintf(tmp, "DPH"); break;
-            case 'K': sprintf(tmp, "%d", (int)(elapsed_ms / 1000)); break;
+            case 'K':
+                if (clk_sec > 0u)
+                    sprintf(tmp, "%02u:%02u:%02u", (unsigned)((clk_sec / 3600u) % 24u), (unsigned)((clk_sec / 60u) % 60u), (unsigned)(clk_sec % 60u));
+                else
+                    sprintf(tmp, "--:--:--");
+                break;
             case 'O': {
                 int32_t off = dph_cur_off_hz();
                 sprintf(tmp, "%s%d", off >= 0 ? "+" : "", (int)off);
@@ -1140,12 +1159,21 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
 static void DPH_TriAuto(void)
 {
     bool tx = (ptt_down || so50_tx);
-    uint8_t top_y = tx ? 16 : 4;
-    // draw small right-pointing triangle at x=2..6
-    for (uint8_t r = 0; r < 7; r++) {
-        uint8_t w = (r <= 3) ? (r + 1) : (7 - r);
+    uint8_t rx_y = 4, tx_y = 12;
+    uint8_t rx_f = 2, tx_f = 0;
+    for (size_t i = 0; i < DPH_ITEM_COUNT; i++) {
+        const dph_item_t *it = &dph_layout[i];
+        if (it->page != 1) continue;
+        if (strstr(it->text, "$F") != NULL) { rx_y = it->y; rx_f = it->font; }
+        else if (strstr(it->text, "$Y") != NULL) { tx_y = it->y; tx_f = it->font; }
+    }
+    uint8_t target_y = tx ? tx_y : rx_y;
+    uint8_t target_f = tx ? tx_f : rx_f;
+    uint8_t top_y = (target_f >= 1) ? (uint8_t)((target_y / 8u) * 8u + 1u) : target_y;
+    for (uint8_t r = 0; r < 5; r++) {
+        uint8_t w = (r <= 2) ? (r + 1) : (5 - r);
         for (uint8_t c = 0; c < w; c++) {
-            PutPixel(2 + c, top_y + r, true);
+            PutPixel(0 + c, top_y + r, true);
         }
     }
 }

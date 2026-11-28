@@ -24,6 +24,14 @@
 #include "driver/bk4819.h"
 #include "frequencies.h"
 
+/* ---- dBm 钳位（自 archive/firmware-6.3.0/App/radio.c:61-69 回贴）--------
+ *
+ * 地板 -139 低于本机实测静默本底（436.795 → -129，144.640 → -132），
+ * 上限 -53 接近 BK4819 满量程。多普勒 $D 与主界面 S 表同尺。 */
+#define RADIO_DBM_FLOOR (-139)
+#define RADIO_DBM_CEIL  (-53)
+int16_t  RADIO_ClampDbm(int16_t dbm);
+
 enum {
     RADIO_CHANNEL_UP   = 0x01u,
     RADIO_CHANNEL_DOWN = 0xFFu,
