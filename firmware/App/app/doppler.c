@@ -492,7 +492,11 @@ void DOPPLER_Start(void)
     if (hdr_valid) {
         phase = ext_ctrl ? DPH_PHASE_EXT : DPH_PHASE_READY;
         elapsed_ms = 0;
-        dph_set_freq(cur_entry.freq10);
+        /* Bug 2: entry can land while the radio still reports FUNCTION_TRANSMIT (the
+           carrier dropped above, or a DTMF tail). Never move the carrier there; the
+           zeroed last_freq forces the next retune to hit the PLL for real. */
+        last_freq = 0;
+        dph_tune_safe(cur_entry.freq10);
     } else {
         phase = DPH_PHASE_EMPTY;
     }
@@ -934,7 +938,7 @@ bool DOPPLER_SetExtControl(bool on)
             step_ms_acc = 0;
             post_idle_10ms = 0;
             last_freq = 0;
-            dph_set_freq(cur_entry.freq10);
+            dph_tune_safe(cur_entry.freq10);
             gUpdateDisplay = true;
         }
     }
@@ -975,8 +979,10 @@ void DOPPLER_ExtPush(const uint8_t *p, uint8_t len)
         uint32_t tx10 = (uint32_t)p[4] | ((uint32_t)p[5] << 8) | ((uint32_t)p[6] << 16) | ((uint32_t)p[7] << 24);
         if (rx10 >= 1800000u && rx10 <= 130000000u) {
             cur_entry.freq10 = rx10;
-            if (!ptt_down && !so50_tx)
-                dph_set_freq(rx10);
+            /* Bug 2: the phone can push while the radio is keyed by something this page
+               does not track (DTMF tail, FUNCTION_TRANSMIT from another path). dph_tune_safe
+               already covers ptt_down / so50_tx, so it is the single guard here. */
+            dph_tune_safe(rx10);
         }
         if (tx10 >= 1800000u && tx10 <= 130000000u)
             cur_entry.up10 = tx10;
