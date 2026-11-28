@@ -1,23 +1,27 @@
 # doppler.c 五条已知行为 bug —— 待验清单
 
-分支 `exp/paste-63-doppler`，基线 `fc7d1e3`（我动手时的 HEAD，不是交接写的 ce6daf5），当前 HEAD `75a6dd0`。
-**本轮只碰两个文件**：`firmware/App/app/doppler.c` 与本文件；`doppler.h` 零改动。
+分支 `exp/paste-63-doppler`，基线 `fc7d1e3`（我动手时的 HEAD，不是交接写的 ce6daf5），当前 HEAD `2a49626`。
+**本轮只碰三个文件**：`firmware/App/app/doppler.c`、`firmware/tests/sim/src/sim_main.c`（只加 s10 一条断言）与本文件；`doppler.h` 零改动。
 （`git diff --name-only fc7d1e3..HEAD` 里的 `HANDOFF.md`、`build_fw.bat` 来自 `ad71777 chore(build)`，不是我改的。）
 
 | # | HANDOFF:261-262 原文 | 本树对应位置 | commit | 状态 |
 |---|---|---|---|---|
 | 1 | 手机交还后停在 AOS 偏移 | `DOPPLER_SetExtControl(false)` + `DOPPLER_ExtPush` 就地改写 `cur_entry` | `7101b2b` | 已改，待真机 |
 | 2 | `DPH_TuneSafe` 只看 `gCurrentFunction` | 本树没有 TuneSafe，调频点一律裸 `dph_set_freq` | `3b4a16e` + `d65903c` | 已改（全站覆盖），待真机 |
-| 3 | `sub != 0` 时武装倒计时被挂起 | tick 武装闸门 L874-888 的 `!cal_mode && !info_mode` | `4f68f0e` → 已 `revert`(`fea7823`) | **未修，等 lead 判定口径** |
+| 3 | `sub != 0` 时武装倒计时被挂起 | tick 武装闸门 L875 的 `!cal_mode && !info_mode` | `4f68f0e` → `fea7823` revert → `8d42f76` **Reapply** | 已改（lead 拍板后贴回），待真机 |
 | 4 | 侧键一长按重复回调 | `DOPPLER_KeySide1` 无沿状态 | `18375a7` + `75a6dd0` | 已改，待真机 |
+| 4b | 侧键二长按重复回调（本轮新发现，非 HANDOFF 原列） | `DOPPLER_KeySide2` 无沿状态，音环每次投递走一档 | `2a49626` | 已改，仿真已验 |
 | 5 | `DPH_Enter()` 不清 `ptt_down` | 本树的 Enter = `DOPPLER_Start()` | `91479b1` | 已改，待真机 |
 
 ## 0. 沙箱内已做的自证（不是编译验证）
 
-- 花括号平衡 **196/196**；`doppler.h` 改动 0 行。
-- 新增符号只有两个，**都是 static**，不外泄：`firmware/App/app/doppler.c:129 static void dph_tune_safe(uint32_t freq10)`、`firmware/App/app/doppler.c:53 static bool side1_down`。`doppler.h` 的 29 个声明逐个都有定义（含 `DOPPLER_Start/KeySide1/KeySide2/SetExtControl/ExtPush/ExtSetTone/SetClock/...`）。
+- `doppler.h` 改动 0 行，花括号平衡（`2a49626` 时点重数：**197/197**）。
+- 新增符号只有三个，**都是 static**，不外泄：`firmware/App/app/doppler.c:131 static void dph_tune_safe(uint32_t freq10)`、`:53 static bool side1_down`、`:55 static bool side2_down`。`doppler.h` 的 29 个声明逐个都有定义（含 `DOPPLER_Start/KeySide1/KeySide2/SetExtControl/ExtPush/ExtSetTone/SetClock/...`）。
+- 仿真侧只动一处：`firmware/tests/sim/src/sim_main.c` 的 `scenario_s10` 内加一条断言（+24 行），没有改任何被断言的逻辑。
 - 用到的外部标识符此前已可见：`gCurrentFunction`/`FUNCTION_TRANSMIT`（`firmware/App/functions.h:26`、`:37`，本文件 L19 已 include `functions.h`）、`GENERIC_Key_PTT`（`app/generic.h`）、`PY25Q16_ReadBuffer`/`BK4819_*` 沿用原文件既有调用。
-- **一行都没编译**：沙箱禁 arm 工具链，本机也没有 `gcc/clang/cc`。下面所有行为都要编出来真机确认。
+- **arm 固件一行都没编译**：沙箱禁 arm 工具链，本机也没有 `gcc/clang/cc`。下面所有行为都要编出来真机确认。
+- **PC 侧仿真跑过**（不是 arm 固件）：`bash firmware/tests/sim/build.sh all` → `RESULT: OK  (fail=0 skip=1)`，EXIT=0；s10 新断言实测 `# 连投十次：1413 → 0，后九次里又动了 0 次`。
+- **负控也跑了**：把守卫临时改成 `if (0 && bKeyPressed == side2_down)`（等价于改前无沿锁），同一套 sim → `RESULT: FAIL (fail=1)`、`# 连投十次：1413 → 0，后九次里又动了 7 次`、`[ FAIL ] 连投十次的其余九次不再改音`；改回后重跑恢复 `RESULT: OK`。这条断言确实咬得住。
 
 频率单位：`ExtPush` 的 rx10/tx10 是 **10 Hz 单位**，435.500 MHz = `43550000`，合法窗 `1800000..130000000`。
 
@@ -76,7 +80,12 @@ static void dph_tune_safe(uint32_t freq10)
 
 ---
 
-## 3. 子页里武装倒计时挂起 —— **已回滚，等 lead 定口径**
+## 3. 子页里武装倒计时挂起 —— 已按「到点必须开跑」落地（`8d42f76` Reapply）
+
+> 当前状态：lead 拍板后 `8d42f76` 把这处贴回，闸门现在是 `if (clock_set && !ext_ctrl)`，
+> 进 RUN 前先 `cal_mode = false; cal_digit_cnt = 0; info_mode = false;` 把子页关掉。
+> 仿真 s11 已断言「信息子页开着也照样到点进跟踪页」并通过。下面保留当初的取证，
+> 因为下一段 `sub` 的结论仍是这处的判据依据。
 
 `4f68f0e` 已被 `fea7823` revert（auto-merge 干净，-11/+1），当前 `doppler.c` 这一块是**原样**：
 
@@ -121,9 +130,8 @@ static void dph_tune_safe(uint32_t freq10)
 
 **本树等价映射**：6.3 的 `sub` 四态在本树塌缩成两个 bool —— `sub != 0` ⇔ `cal_mode`（`sub==1` 时钟页与 `sub==2` 校准页合体，KEY_9）`|| info_mode`（`sub==3`，KEY_0）。`sub==1` 的独立时钟页在本树已不存在（对时改由手机 `DOPPLER_SetClock` 或 14 位输入驱动）。
 
-**待 lead 判定的两个口径**：
-(a) 若 HANDOFF 的 `sub != 0` 指的就是这些子页 —— 那「挂起」是 6.3/7.0 的**原设计**（`archive/.../_bak_20261031/doppler.c:2419` 与 `sim/out/neg/doppler.c:3169` 都带 `sub == 0u`），要么不改、要么按「到点必须开跑」的口径改，我按后者写了 `4f68f0e` 并已撤。
-(b) 若是别的意思（比如把「亚音不为 0」误写成 `sub`），那是另一条完全不同路径（`ExtSetTone`/`dph_handle_tx` 的 `cur_tone10`），要重开一条，**我没有动**。
+**口径已定**：按 (a) 落地 —— HANDOFF 的 `sub != 0` 指的就是这些子页，「挂起」是 6.3/7.0 的原设计（`archive/.../_bak_20261031/doppler.c:2419` 与 `sim/out/neg/doppler.c:3169` 都带 `sub == 0u`），既然约定是到点必须开跑，就不让子页挡路，改为真开跑时把子页关掉。
+(b) 那条更早被视为备选的可能（「亚音不为 0」被误写成 `sub`）不成立：`sub` 与音无关已由上面声明行注释钉死。
 
 **顺带记下的 7.0 副作用**（供判定参考，不改）：`:871` 的刷屏守卫也带 `!cal_mode && !info_mode`，子页里屏幕不刷；`left < -dur_s` 之后窗口永久闭合，`auto_armed` 会一直挂着（这是「永久武装」的来源，不是子页的锅）。
 
@@ -156,6 +164,27 @@ dph_handle_tx(bKeyPressed, true);
 
 ---
 
+## 4b. 侧键二长按重复回调（`2a49626`，本轮新发现）
+
+**症状**：按住侧键二不放，上行亚音自己转圈（67.0 → 74.4 → 141.3 → 关 → 67.0 …），松手时停在哪一档看按键栈投了几次；跨页按住再回来还会补跳一档。
+**根因**：`doppler.c:629 DOPPLER_KeySide2` 原来只有 `if (!bKeyPressed || !hdr_valid) return;`，没有边沿状态。`doppler.c:617-619` 的注释已写明「按键栈会把 `bKeyPressed` 反复投递、没在本页释放过的按下还会重放」，而音环（`ring[] = { 670u, 744u, 1413u, 0u }`）每收到一次就跳到下一档 —— 与侧键一在 `18375a7` 修掉的是同一个病，只是侧键二漏了。
+**改法**：`doppler.c:55` 加 `static bool side2_down = false;`（与 `:53` 的 `side1_down` 并列），`DOPPLER_KeySide2` 入口先判边沿再置锁：
+```c
+if (bKeyPressed == side2_down)
+    return;
+side2_down = bKeyPressed;
+if (!bKeyPressed || !hdr_valid)
+    return;
+```
+ring 与 `cur_tone10` 的推进逻辑一字未动。清锁两处：进页 `doppler.c:491`（紧接 `side1_down = false`）、退页 KEY_EXIT 分支 `doppler.c:770`。
+**为什么不会「按下被清 → 松手补触发」**：与侧键一同构 —— 进页那一下物理按下在多普勒页建起来之前就被 `app.c:2693` 的条件挡在外面（那时 `gScreenToDisplay != DISPLAY_DOPPLER`，`DOPPLER_Side1Held()` 也假），抬起到达时 `false == side2_down` 被守卫吞掉。
+
+**真机复现**：跟踪页（RUN 或 PRE）按住侧键二 3 s 不放，松手；再跨页按住（按住侧键二按 EXIT 退页、重进、松手）。
+**改后应见**：整段按住只换一档，松手后不再补跳；重进页面后第一下就换下一档。屏幕上行亚音字段与 `DPPLER_ExtToneGet()` 读数一致。
+**失败回退点**：`git revert 2a49626`。若改后「按一下完全没反应」，查是不是 `DOPPLER_Start` 没被走到（`ExtPageSet` 旁路建页），锁带着 `true` 进了页面。
+
+---
+
 ## 5. 进页不清 `ptt_down`（`91479b1`）
 
 **症状**：上一趟按着 PTT/侧键一退页后重进，侧键一只换亚音不起载波；严重时一进页就是发射态。
@@ -181,6 +210,8 @@ dph_handle_tx(bKeyPressed, true);
 
 - READY/预听页 PTT 与侧键一必须拒发（双响），PRE/RUN/POST 必须能起发。
 - 侧键一/二不串发：按侧键一不触发哑音环，按侧键二不起载波。
+- 侧键一、侧键二各按住 3 s 不放：侧键一只有一次起发/收尾，侧键二只换一档（第 4/4b 条）。
+- 武装到位：长按 M 武装后进 KEY_9 对时子页或 KEY_0 INFO 子页，AOS 到点仍必须自动进 RUN（第 3 条），进 RUN 时子页自动关闭。
 - ▼ 前进、▲ 后退；进度钳 `[0, total-1]`，尾音页不回绕。
 - 预听页与尾音页显示 TX 频率，READY 显示表项下行频率。
 - 越界样点钉 `pts-1`。
@@ -189,7 +220,7 @@ dph_handle_tx(bKeyPressed, true);
 
 ## 7. 需操作员确认
 
-1. **第 3 条口径**（唯一没改的）：见第 3 节 (a)/(b)。默认我按「不动」交，等你一句话。
+1. **第 3 条口径**：已定并落地（`8d42f76` Reapply，闸门 `if (clock_set && !ext_ctrl)`，进 RUN 前关子页）。只剩真机复核，不需要再判。
 2. **第 1 条交还会把 `cur_tone10` 拉回表项 `ctcss10`**（`dph_load_entry` `:194`）。如果手机控制期间用 `ExtSetTone` 设过亚音且希望交还后保留，需要改成「重装频点但不覆盖 tone」。
 3. **第 2 条判据包含 `gCurrentFunction`**：只信本页标志会漏 DTMF 尾音（那时 `ptt_down` 是假），所以保留了全局判据。若你认为 DTMF 期间允许改数字显示以外的行为，告诉我。
 4. **编译与烧录**：沙箱无 arm 工具链，一行未编译。先 `cmake --fresh --preset Fusion && cmake --build --preset Fusion -j`（或 `build_fw.bat`），编红了把报错贴回来。
@@ -197,5 +228,5 @@ dph_handle_tx(bKeyPressed, true);
 
 ## 8. 一条命令行验证（镜像内建 0x0741/0x0742）
 
-进页后长按 M 武装 → 按 KEY_9 进对时子页（本条只验屏幕/相位，不验第 3 条）→ 抓屏对照三处：相位文案、`ExtState()` 的 bit1/bit3、进度条起点。
+进页后长按 M 武装 → 按 KEY_9 进对时子页（AOS 到点必须自己进 RUN，并顺手关掉子页 —— 这条同时验第 3 条）→ 抓屏对照三处：相位文案、`ExtState()` 的 bit1/bit3、进度条起点。
 按键注入 `dev_call{cmd:"key", key:"KEY_MENU", hold_ms:1200}`，抓屏 `dev_call{cmd:"screenshot"}`。
