@@ -4,13 +4,14 @@
 或者压根写进了错的区域。只有把字节读回来解出来，才知道电台里躺的是不是
 你以为的那张表。这也补齐了整改清单里 P0「写表全流程 + 整表回读比对」。
 
-表的排版以 `doppler_core.build_table()` 为唯一口径（版本 5）：
+表的排版以 `doppler_core.build_table()` 为唯一口径（版本 6）：
     表头 16 B   "DPT1" ver(u8) count(u8) hdr_size(u16) data_off(u32) day(u32)
     条目 40 B   name[16] freq10(u32) sample_off(u32) up10(u32) aos2(u16)
                 dur(u16) pts(u16) step_ms(u16) ctcss10(u8) dayoff(u8) max_el(u8)
                 —— 注意第三字段是**采样区偏移**，不是 NORAD。
-    采样区      从 DPH_BASE+0x1000 起，每条 6 B：int16 偏移Hz + u8 仰角
-                + u16 斜距km + int8 变化率 0.1km/s
+    采样区      从 DPH_BASE+0x1000 起，每条 8 B：int16 偏移Hz + u8 仰角
+                + u16 斜距km + int8 变化率 0.1km/s + u16 方位角 deg
+                （v5 旧表每条 6 B、无方位角；常量一律从 doppler_core 取）
 
     python verify_table_live.py                  # 自动找口（桥接开着会占住串口，先关）
     python verify_table_live.py --port COM7
@@ -29,41 +30,35 @@ import time
 
 import serial
 
-import radio_proto as rp
-
-DPH_BASE = 0x001BA000
-DPH_HDR = 16
-DPH_ENTRY = 40
-DPH_ENTRY_MAX = 255
-DPH_SAMPLE_OFF = 0x1000
-DPH_REGION = 0x10000         # 0x162000..0x172000 (64 KiB)
-DPH_STEP_MS_MIN = 5000       # 与 doppler.h 的 DPH_STEP_MS_MIN 同一个数
-
-# 这两行以前是手抄的副本：表区从 496 KiB 收到 32 KiB 时忘了改，回读校验
-# 就按错的边界判（超出 32 KiB 的样点被判成"越界"，而其实好着）。
-# 现在 import 得到 doppler_core 就当场对齐一次，对不上直接炸。
-try:
-    import doppler_core as _core
-except Exception:                                    # noqa: BLE001
-    _core = None
-if _core is not None:
-    assert (_core.DPH_BASE, _core.DPH_REGION, _core.DPH_STEP_MS_MIN) == \
-           (DPH_BASE, DPH_REGION, DPH_STEP_MS_MIN), (
-        "本文件抄的常量与 doppler_core 不一致："
-        f"{(DPH_BASE, DPH_REGION, DPH_STEP_MS_MIN)} vs "
-        f"{(_core.DPH_BASE, _core.DPH_REGION, _core.DPH_STEP_MS_MIN)}")
-DPH_VERSION = 5
-SAMPLE_SIZE = 6
-
-TABLE_READ_CMD = 0x0764          # -> 0x0765，回包载荷 = Addr(4)+Size(2)+Status(1)+Data(n)
-TABLE_READ_REPLY = 0x0765
-CHUNK = 128                      # 电台一次只搬一个 flash 块
-
 HERE = os.path.dirname(os.path.abspath(__file__))        # doppler/pctool/verify
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))   # 新根 doppler/
 APPDIR = os.path.join(ROOT, "pctool", "app")
 if APPDIR not in sys.path:
     sys.path.insert(0, APPDIR)
+
+import radio_proto as rp                          # noqa: E402  （radio_proto.py 在 pctool/app）
+
+# 常量一律从 doppler_core 取，不再手抄。手抄的代价是实打实的：
+# 这里曾经自己写 DPH_VERSION = 5 / SAMPLE_SIZE = 6，表升到 v6（8 B、带方位角）
+# 之后脚本仍按 6 B 解，读回来的方位角永远对不上；而且下面那个 try-import
+# 发生在 sys.path 装好之前，_core is None 让对齐断言从来没跑过 —— 假对齐。
+# 现在 import 失败就直接炸，没有"抄的值刚好没被检查"这条路。
+import doppler_core as core                       # noqa: E402  （先装 sys.path）
+
+DPH_BASE = core.DPH_BASE
+DPH_HDR = core.DPH_HDR
+DPH_ENTRY = core.DPH_ENTRY
+DPH_ENTRY_MAX = core.DPH_ENTRY_MAX
+DPH_SAMPLE_OFF = core.DPH_SAMPLE_OFF
+DPH_REGION = core.DPH_REGION
+DPH_STEP_MS_MIN = core.DPH_STEP_MS_MIN
+DPH_VERSION = core.DPH_VERSION                   # 6
+SAMPLE_SIZE = core.DPH_PT                        # 8（v5 旧表是 core.DPH_PT_V5 = 6）
+
+TABLE_READ_CMD = 0x0764          # -> 0x0765，回包载荷 = Addr(4)+Size(2)+Status(1)+Data(n)
+TABLE_READ_REPLY = 0x0765
+CHUNK = 128                      # 电台一次只搬一个 flash 块
+
 JSON_PATH = os.path.join(ROOT, "data", "sat_freq.json")
 
 

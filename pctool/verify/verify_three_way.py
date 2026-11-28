@@ -121,10 +121,13 @@ def extract_struct(hdr_text, typedef_name):
 
 
 def fw_present():
+    """固件源码是三端对照的锚。找不到就不做对照 —— 但那不是"通过"，
+    是"没验"，必须让退出码说话（2 = 跳过），否则 CI 上一片绿而什么也没比。"""
     if os.path.isdir(FW):
         return True
-    note("固件源码不在，跳过（找过 %s）" % " / ".join(FW_CANDIDATES))
-    return False
+    print("MISSING 固件源码不在：%s" % " / ".join(FW_CANDIDATES))
+    print("MISSING 三端对照一条也没比，判 2（跳过 ≠ 通过）")
+    sys.exit(2)
 
 
 def check_structs():
@@ -226,14 +229,17 @@ def check_commands():
 # ── 4 表几何七常量（PC / 固件 / App 三端锁死）──────────────────────────────
 # 这七个数错一个，表就会写到错误的地址或固件按错位解析 —— 而且三端都
 # 不报错，只是"写进去了、全是错数"。所以在这里做成硬相等，不等就红。
+# 第四列原来是手抄的"期望值"，抄的这份自己也会过时（表升 v6 时 PT/VERSION
+# 两行就是最后才被发现的）。现在以固件 doppler.h 的 #define 为唯一锚，
+# PC 与 App 往它上面对齐 —— 固件读不到就 fw_present() 直接 exit 2。
 GEOM = [
-    ("BASE",       "DPH_BASE_ADDR",   "BASE",       0x001BA000),
-    ("REGION",     "DPH_REGION_SIZE", "REGION",     0x10000),
-    ("SAMPLE_OFF", "DPH_SAMPLE_OFF",  "SAMPLE_OFF", 0x1000),
-    ("PASS_MAX",   "DPH_PASS_MAX",    "PASS_MAX",   102),
-    ("ENTRY",      "DPH_ENTRY_SIZE",  "ENTRY",      40),
-    ("PT",         "DPH_PT_SIZE",     "PT",         8),
-    ("VERSION",    "DPH_VERSION",     "VERSION",    6),
+    ("BASE",       "DPH_BASE_ADDR",   "BASE"),
+    ("REGION",     "DPH_REGION_SIZE", "REGION"),
+    ("SAMPLE_OFF", "DPH_SAMPLE_OFF",  "SAMPLE_OFF"),
+    ("PASS_MAX",   "DPH_PASS_MAX",    "PASS_MAX"),
+    ("ENTRY",      "DPH_ENTRY_SIZE",  "ENTRY"),
+    ("PT",         "DPH_PT_SIZE",     "PT"),
+    ("VERSION",    "DPH_VERSION",     "VERSION"),
 ]
 
 
@@ -245,7 +251,7 @@ def _num(txt):
 def read_pc(path):
     t = read(path)
     out = {}
-    for pc, _fw, _kt, _exp in GEOM:
+    for pc, _fw, _kt in GEOM:
         m = re.search(r"^DPH_%s\s*=\s*(0x[0-9A-Fa-f]+|\d+)" % pc, t, re.M)
         out[pc] = _num(m.group(1)) if m else None
     return out
@@ -254,7 +260,7 @@ def read_pc(path):
 def read_fw(path):
     t = read(path)
     out = {}
-    for _pc, fw, _kt, _exp in GEOM:
+    for _pc, fw, _kt in GEOM:
         m = re.search(r"#define\s+%s\s+(0x[0-9A-Fa-f]+|\d+)" % fw, t)
         out[_pc] = _num(m.group(1)) if m else None
     return out
@@ -263,7 +269,7 @@ def read_fw(path):
 def read_app(path):
     t = read(path)
     out = {}
-    for _pc, _fw, kt, _exp in GEOM:
+    for _pc, _fw, kt in GEOM:
         m = re.search(r"const\s+val\s+%s\s*=\s*(0x[0-9A-Fa-f]+|\d+)" % kt, t)
         out[_pc] = _num(m.group(1)) if m else None
     return out
@@ -278,10 +284,15 @@ def check_geometry():
     fw = read_fw(os.path.join(FW, "doppler.h")) if have_fw else {k: None for k in pc}
 
     rows = []
-    for name, _fw_name, _kt_name, expected in GEOM:
+    for name, fw_name, _kt_name in GEOM:
         cells = (pc[name], fw[name], kt[name])
+        if fw[name] is None:
+            fail("固件 doppler.h 里找不到 #define %s（锚没了，PC/App 无从对齐）" % fw_name)
+            rows.append((name, cells, False))
+            continue
         known = [c for c in cells if c is not None]
-        same = len(known) >= 2 and all(c == expected for c in known)
+        # 以固件值为锚：PC 与 App 都必须等于固件，而不是等于某份手抄的期望
+        same = len(known) >= 2 and all(c == fw[name] for c in known)
         rows.append((name, cells, same))
 
     if not a_quiet_global[0]:
@@ -300,10 +311,7 @@ def check_geometry():
             detail = " / ".join("%s=%s" % (k, "-" if v is None else hex(v) if v > 0xFFFF else v)
                                 for k, v in zip(("PC", "固件", "App"), cells))
             fail(f"{name} 三端不一致：{detail}")
-    if not have_fw:
-        note("表几何：PC 与 App 已比，固件列未参与（源码不在）")
-    else:
-        note("表几何七常量三端一致（BASE/REGION/SAMPLE_OFF/PASS_MAX/ENTRY/PT/VERSION）")
+    note("表几何七常量以固件为锚三端一致（BASE/REGION/SAMPLE_OFF/PASS_MAX/ENTRY/PT/VERSION）")
 
 
 def main():

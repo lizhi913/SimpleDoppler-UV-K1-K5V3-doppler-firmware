@@ -1,0 +1,15 @@
+== gate @ 钰  2026-11-28 13:00:30
+   日志：/c/Users/13766/Documents/deepseek-harness/doppler/shared/devloop/evidence/gate-2026-11-28_130029
+
+#   步骤         结果 耗时  关键数字
+-------------------------------------------------------------------------------
+1   固件编译   通过 16s     bin 127462 B
+2   仿真全场景 通过 3s      verdict=OK fail=0 skip=1 checks=125
+3   负控对照   通过 3s      负控红 verdict=FAIL fail=6（6 条断言报错）—— 改坏的固件被抓住了
+4   PC 校验      通过 24s     层=14 OK=11 告警=2 跳过=1
+5   App 单测+APK 通过 17s     cases=205 fail=0 skip=4（是否算黄看第 6 步审计）· apk 18625050 B
+6   跳过审计   通过 1s      已知跳过 6 条，全部对上证据
+-------------------------------------------------------------------------------
+== 全绿（已知跳过 6 条）（退出码 0）
+证据：/c/Users/13766/Documents/deepseek-harness/doppler/shared/devloop/evidence/gate-2026-11-28_130029
+EXIT=0
