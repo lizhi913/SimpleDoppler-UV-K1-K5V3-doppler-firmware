@@ -87,7 +87,7 @@ python pctool/scripts/embed_transponders.py --check
 ## 想改代码
 
 先读 [HANDOFF.md](HANDOFF.md)：地图、命令、角色分工、变更集流程、烧录闸门、禁止事项都在里面；
-AI 接手的红线与汇报格式见 [AGENTS.md](AGENTS.md)。改动流程一句话：**先编译 → PC/仿真回归 → 绿了才谈烧录**。
+AI 接手的红线见 [AGENTS.md](AGENTS.md)。改动流程一句话：**先编译 → PC/仿真回归 → 绿了才谈烧录**。
 
 ## 许可与致谢
 
