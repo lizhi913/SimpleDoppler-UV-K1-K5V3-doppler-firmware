@@ -1,0 +1,3 @@
+64dad908a712180c2e717644ec5f7152b1e70c957d99674369de1543f827c6f6  SimpleDoppler-2.1.2.apk
+899c9c3c2e822bf8ee4aa27b3bb7a05341efa187a7ba50a3d25acc7d692bbd4c  SimpleDoppler-2.1.2-PCTool.exe
+403fe31230c90848ee9cef8057d3eb6950def145753fef67ad3b62ad1bdc7ad8  SimpleDoppler-2.1.2-firmware.bin
