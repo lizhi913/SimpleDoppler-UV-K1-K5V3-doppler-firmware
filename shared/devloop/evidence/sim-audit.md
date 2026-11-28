@@ -1,5 +1,35 @@
 # 仿真审计：firmware/tests/sim vs 7.0 树 + 回贴 6.3 的 doppler.c
 
+> **给谁看**：接手 `firmware/tests/sim` 的人。**解决什么**：把 2026-11-28 审计当时的红项和后来被提交修掉的项分开，别照旧结论重复劳动。**怎么用**：先读下面的结论摘要拿现状，需要证据链再往下翻「过程记录」。
+
+术语：**绿门** = 会自动判失败的检查入口（`gate.sh` 第 2 步 `firmware/tests/sim/build.sh all`）；**负控** = 故意把代码改坏，看检查会不会红；**桩** = 仿真里替掉硬件的假实现。
+
+## 结论摘要（2026-11-28 13:27 复核）
+
+| 审计项 | 当时 | 现在 | 证据 |
+|---|---|---|---|
+| 1 三个源文件 40 个未定义符号 | 缺 `memcmp`/`strlen`/`strstr` | 已修（`08d3e87` 动了 `firmware/tests/sim/build.sh` 37 行） | 三个符号现在直接走 libc：`firmware/tests/sim/src/sim_gui.c:269`、`firmware/tests/sim/src/sim_hw.c:336`；`bash firmware/tests/sim/build.sh all` rc=0 |
+| 2 影子头 `APP_SLOT_COUNT` | 48u，真头 64u | 已修 + commit `08d3e87`（改 `firmware/tests/sim/include/apps/app_overlay.h` 5 行） | 现两侧都是 `64u`：`firmware/tests/sim/include/apps/app_overlay.h:9` / `firmware/App/apps/app_overlay.h:69` |
+| 3 样点步长硬编码 `k*6u` | 已改 `flash_pt_step()`（审计当场） | 沿用 | `firmware/tests/sim/src/sim_main.c` 的 `flash_pt_step` |
+| 4 `negctl.sh` CTRL 11 锚点打不上 | 锚点失效 | 已修 + commit `08d3e87`（`negctl.sh` 396 行重写） | 锚点闸门现在在 `firmware/tests/sim/negctl.sh:261` 的 `exit 2` |
+| A s4 不在 all 绿门 | 只单跑 | 已修 + commit `08d3e87`（提交标题「s4 修绿」） | `firmware/tests/sim/src/sim_main.c:2073` 在整趟路径调 `scenario_s4` |
+| B 阳性对照 16 条 | 全红过 | 已修 + commit `08d3e87`（提交标题「负控重锚」） | `negctl_all.sh` 21 条 → 红 14 + 静态红 2，弃用 5 |
+| C Bug2 双向断言 | 在 | 在 | `firmware/tests/sim/src/sim_main.c:1057-1089` |
+
+**现状数字**（`shared/devloop/evidence/gate-2026-11-28_130853/summary.tsv` + 本轮实测）：
+
+- 仿真 125 检查 / fail=0 / skip=1 —— `firmware/tests/sim/out/all.log` 末行 `RESULT: OK  (fail=0 skip=1)`，`[ PASS ]` 125 行、`[ FAIL ]` 0 行。
+- 负控 `bash firmware/tests/sim/negctl.sh 9` → rc=1、`RESULT: FAIL  (fail=6 skip=0)`。**rc=1 和 FAIL 是期望值**，改坏了抓不到才是 bug。
+- 唯一真 SKIP：`firmware/tests/sim/out/all.log:662` `[ SKIP ] s9 ppm 校准页：v7 的 9 页是时间校准，ppm 写盘已无 UI 入口（覆盖缺口）`，与 `gate.sh:26-30` 白名单的 s9-ppm 一条对得上。
+
+**仍未修的三条**（原文 §10）：G 尾段钳位不可达；H s1h/m0 不在绿门；I 射频与 flash 时序硬缺口（`firmware/tests/sim/src/sim_hw.c:472-476` RSSI 恒 -80、`firmware/tests/sim/src/sim_hw.c:246-254` 写擦立即完成）。
+
+**哪些是推测**：I 项「真机会落频/擦写时序出问题」是推测，仿真只证明「按当前模型跑通」；要确认只能上真机量 RSSI 与擦除耗时（[待确认] 本轮无设备，`python pctool/verify/verify_table_live.py` rc=2「找不到串口」）。
+
+---
+
+## 过程记录（2026-11-28 审计当天原文，行号对应本文件当前内容）
+
 - 分支：`exp/paste-63-doppler`（HEAD 已含 6.3 回贴，`git diff --stat -- firmware/App/app/doppler.c` 为空）
 - 审计人：eng-sim（子代理）｜日期：2026-11-28
 - 口径：HANDOFF 4.10 实测 > 读码 > 文档 > 口头。每条标 [实测]/[读码]。

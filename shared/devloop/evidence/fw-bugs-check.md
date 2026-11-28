@@ -1,5 +1,19 @@
 # doppler.c 五条已知行为 bug —— 待验清单
 
+> **给谁看**：要复核「五条 doppler.c 行为 bug 修没修」的人。**解决什么**：每条 bug 的修法、commit、判据，以及哪些已经能自证、哪些还要真机。**怎么用**：结论摘要看现状，表 1 查 commit，§7 只留需要操作员拍口径的。
+
+## 结论摘要（2026-11-28 13:28 复核）
+
+- **五条 bug 的修法全部有 commit**：①`7101b2b` ②`3b4a16e`+`d65903c` ③`4f68f0e`→`fea7823`(revert)→`8d42f76`(reapply) ④`18375a7`+`75a6dd0` ④b`2a49626` ⑤`91479b1`；`git log -1 --format=%s <hash>` 逐个命中（12 个 hash 全部存在，含测试提交 `08d3e87`/`59276d6`）。
+- **编译自证已成立**（推翻原文第 0 节与 §7 第 4 条）：`cmd.exe /c build_fw.bat` rc=0、15 s、`firmware/build/Fusion/f4hwn.fusion.bin` 127,462 B，与 gate 快照一致。
+- **后续提交没动过这两个文件**：`git diff --stat 2a49626..HEAD -- firmware/App/app/doppler.c firmware/App/app/doppler.h` 为空，所以本清单结论不受之后的 `08d3e87`（仿真）/`59276d6`（桩）/`c9da0da`（gate.sh）/`2c6c0d4`（本文档同步）影响。
+- **仍未验的是真机行为**：射频、交还、侧键物理沿、DTMF 尾音；要真机 + `dev_call` 抓屏（§8）。
+- **需要操作员拍口径的只剩一条**：交还时要不要保留手机设过的亚音（§7 第 2 条，涉及 `dph_load_entry`，原文标 `firmware/App/app/doppler.c:194`）。
+
+---
+
+## 过程记录（2026-11-28 审计当天原文，行号对应本文件当前内容）
+
 分支 `exp/paste-63-doppler`，基线 `fc7d1e3`（我动手时的 HEAD，不是交接写的 ce6daf5），当前 HEAD `2a49626`。
 **本轮只碰三个文件**：`firmware/App/app/doppler.c`、`firmware/tests/sim/src/sim_main.c`（只加 s10 一条断言）与本文件；`doppler.h` 零改动。
 （`git diff --name-only fc7d1e3..HEAD` 里的 `HANDOFF.md`、`build_fw.bat` 来自 `ad71777 chore(build)`，不是我改的。）
@@ -13,13 +27,13 @@
 | 4b | 侧键二长按重复回调（本轮新发现，非 HANDOFF 原列） | `DOPPLER_KeySide2` 无沿状态，音环每次投递走一档 | `2a49626` | 已改，仿真已验 |
 | 5 | `DPH_Enter()` 不清 `ptt_down` | 本树的 Enter = `DOPPLER_Start()` | `91479b1` | 已改，待真机 |
 
-## 0. 沙箱内已做的自证（不是编译验证）
+## 0. 当时在沙箱内做的自证（当时没编译；编译能力已在 2026-11-28 实测成立）
 
 - `doppler.h` 改动 0 行，花括号平衡（`2a49626` 时点重数：**197/197**）。
 - 新增符号只有三个，**都是 static**，不外泄：`firmware/App/app/doppler.c:131 static void dph_tune_safe(uint32_t freq10)`、`:53 static bool side1_down`、`:55 static bool side2_down`。`doppler.h` 的 29 个声明逐个都有定义（含 `DOPPLER_Start/KeySide1/KeySide2/SetExtControl/ExtPush/ExtSetTone/SetClock/...`）。
 - 仿真侧只动一处：`firmware/tests/sim/src/sim_main.c` 的 `scenario_s10` 内加一条断言（+24 行），没有改任何被断言的逻辑。
 - 用到的外部标识符此前已可见：`gCurrentFunction`/`FUNCTION_TRANSMIT`（`firmware/App/functions.h:26`、`:37`，本文件 L19 已 include `functions.h`）、`GENERIC_Key_PTT`（`app/generic.h`）、`PY25Q16_ReadBuffer`/`BK4819_*` 沿用原文件既有调用。
-- **arm 固件一行都没编译**：沙箱禁 arm 工具链，本机也没有 `gcc/clang/cc`。下面所有行为都要编出来真机确认。
+- ~~arm 固件一行都没编译~~ **这条已被推翻**：本机有 arm 工具链，`cmd.exe /c build_fw.bat` 实测 rc=0、15 s 出 `firmware/build/Fusion/f4hwn.fusion.bin` 127,462 B。工具链 Arm GNU 14.2.1 在 `%USERPROFILE%\.platformio\packages\toolchain-gccarmnoneeabi\bin`，查找顺序见 `build_fw.bat`。编译通过只说明不炸，下面每条行为仍要真机确认。
 - **PC 侧仿真跑过**（不是 arm 固件）：`bash firmware/tests/sim/build.sh all` → `RESULT: OK  (fail=0 skip=1)`，EXIT=0；s10 新断言实测 `# 连投十次：1413 → 0，后九次里又动了 0 次`。
 - **负控也跑了**：把守卫临时改成 `if (0 && bKeyPressed == side2_down)`（等价于改前无沿锁），同一套 sim → `RESULT: FAIL (fail=1)`、`# 连投十次：1413 → 0，后九次里又动了 7 次`、`[ FAIL ] 连投十次的其余九次不再改音`；改回后重跑恢复 `RESULT: OK`。这条断言确实咬得住。
 
@@ -223,7 +237,7 @@ ring 与 `cur_tone10` 的推进逻辑一字未动。清锁两处：进页 `doppl
 1. **第 3 条口径**：已定并落地（`8d42f76` Reapply，闸门 `if (clock_set && !ext_ctrl)`，进 RUN 前关子页）。只剩真机复核，不需要再判。
 2. **第 1 条交还会把 `cur_tone10` 拉回表项 `ctcss10`**（`dph_load_entry` `:194`）。如果手机控制期间用 `ExtSetTone` 设过亚音且希望交还后保留，需要改成「重装频点但不覆盖 tone」。
 3. **第 2 条判据包含 `gCurrentFunction`**：只信本页标志会漏 DTMF 尾音（那时 `ptt_down` 是假），所以保留了全局判据。若你认为 DTMF 期间允许改数字显示以外的行为，告诉我。
-4. **编译与烧录**：沙箱无 arm 工具链，一行未编译。先 `cmake --fresh --preset Fusion && cmake --build --preset Fusion -j`（或 `build_fw.bat`），编红了把报错贴回来。
+4. **编译与烧录**：编译已实测通过（`cmd.exe /c build_fw.bat` rc=0、15 s、bin 127,462 B，与 gate 快照一致）；烧录要真机，命令见 `shared/devloop/README.md` 场景 C。
 5. **双键同按**（HANDOFF:262 明确「决定不修」）没动。
 
 ## 8. 一条命令行验证（镜像内建 0x0741/0x0742）

@@ -1,5 +1,19 @@
 # HANDOFF.md 体检差异单（数字与结论一致性）
 
+> **给谁看**：改 `HANDOFF.md` 的人、复核数字的人。**解决什么**：28 条改动各自凭什么改，以及当时标 `[待确认]` 的项现在有答案没有。**怎么用**：按编号查改动，末尾 §三 是没拿到证据的项。
+
+## 结论摘要（2026-11-28 13:28 复核）
+
+- **#2（7.0 `doppler.c` 差 2526 行）已推翻**：去掉缩进后只差 52 行（40 增 12 删），7 组真差异已补；现在 `git diff --stat 2a49626..HEAD -- firmware/App/app/doppler.c` 为空。
+- **#7（沙箱不能编 arm）已推翻**：`build_fw.bat` rc=0、15 s、bin 127,462 B；工具链 Arm GNU 14.2.1 在 `%USERPROFILE%\.platformio\packages\toolchain-gccarmnoneeabi\bin`。
+- **#12/#13 的 24 B 差仍在**：`artifacts/f4hwn.fusion.image.bin` 118,232 B（`f520ead` 时点）vs 本轮构建 118,256 B —— artifacts 里那份不是当前 HEAD 的产物，不能当回归基线。
+- **待确认里有 1 条已有答案**：「210 对 110」→ `data/sat_freq.json` 实测 210 颗，110 是 2026-11-13 旧文的时点值；另 `app/app/src/main/assets/freqs.json` 225 颗、`data/amateur_allow.json` 的 `keep` 227 颗。
+- **仍未确认**：`0x0741` 抓屏 903 B（无设备）、真机四项、`flash_gate.sh` 不存在、金样本 az。
+
+---
+
+## 过程记录（2026-11-28 13:00-13:10 原文）
+
 - 日期：2026-11-28 13:00-13:10（Asia/Shanghai）
 - 工作树：`C:/Users/13766/Documents/deepseek-harness/doppler`，分支 `exp/paste-63-doppler`，HEAD `c9da0da`
 - 改动范围：仅 `HANDOFF.md`（+58 / −35，322 行）+ 本文件。其他文件未动。

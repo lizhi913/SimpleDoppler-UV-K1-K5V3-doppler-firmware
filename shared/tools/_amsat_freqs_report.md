@@ -1,5 +1,8 @@
 # AMSAT 频率页体检（生成：2026-11-13 23:30:21）
 
+> **时点提示（2026-11-28 13:28 补）**：这是 2026-11-13 23:30 的一次只读体检，数字是那天抓 6 个 AMSAT 页的结果，之后数据已变 —— 现行真源 `data/sat_freq.json` 实测 210 颗、`data/amateur_allow.json` 的 `keep` 227 颗、App 资产 `app/app/src/main/assets/freqs.json` 225 颗。本文里的 76 星 / 95 颗 / 222 颗只能当历史对照，别当现状引用。
+> **给谁看**：要补频率表的人。**怎么用**：§抓取状态看哪页拿到了，分类表看 16 条可补 / 1 条不一致（AO-123，NORAD 61781）；下文每一行都写了来源页。
+
 `tools/fetch_amsat_freqs.py` 的产物。**只报告，不改表**：
 `数据/sat_freq.json` / `数据/amateur_allow.json` / `sat_freq.py` 一字节未动。
 

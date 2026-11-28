@@ -264,5 +264,6 @@ elif [ "$yellow" -ne 0 ]; then echo "${C_Y}== 闸门黄：有跳过/告警，不
 else echo "${C_G}== 全绿（已知跳过 ${KNOWN_N} 条）${C_0}（退出码 0）"; out=0
 fi
 [ -n "$NEWTXT" ] && { echo "${C_Y}白名单外的跳过（原文）：${C_0}"; printf "%s\n" "$NEWTXT"; }
+printf "%s\t%s\t%s\trc=%s\t%s\t%s\n" "0" "整轮退出码" "$( [ "$out" -eq 0 ] && echo 通过 || { [ "$out" -eq 1 ] && echo 失败 || echo 有跳过; } )" "$out" "-" "0=全绿 2=黄 1=红" >> "$EV/summary.tsv"
 echo "证据：$EV"
 exit "$out"

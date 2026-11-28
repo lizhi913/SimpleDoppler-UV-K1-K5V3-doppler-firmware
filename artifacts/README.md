@@ -1,5 +1,10 @@
 # 交付物指纹
 
+> **给谁看**：要拿 `artifacts/` 里的文件去刷机、装机、发版的人。**解决什么**：每个文件是哪次构建、多大、md5 多少；文档抄的数字和磁盘实际对不对得上。**怎么用**：先看「核对结论」（2026-11-28 逐文件现算 md5），再按「装机顺序」取件。**md5 只认磁盘现算的**，本文抄的一律核对过。
+
+术语：**md5/sha256** = 文件内容指纹，字节变一位就全变；**槽** = 外部 flash 里 128 KiB 一份固件的位置；**assets** = 7.0 线的资源包，必须和 image 成对写。
+
+
 APK 和 bin 都是**可再生产物**，不是源码真相。要看现在整体是什么样、下一步做什么，读
 `文档/项目交接-39.md`（唯一交接文件）。
 
@@ -12,11 +17,11 @@ APK 和 bin 都是**可再生产物**，不是源码真相。要看现在整体�
 
 ## 命名规则
 
-**交付根目录只放不带日期的正式名**：`f4hwn.sstv.doppler.bin` / `F4HWN-Doppler.apk`。
-这两个文件永远指向"当前该刷/该装的那一份"，名字不随构建变。
+**交付根目录只放不带日期的正式名**：`f4hwn.sstv.doppler.bin` / `F4HWN-Doppler.apk` / `SimpleDoppler.apk` / `SimpleDoppler.exe`；`f4hwn.fusion.*`（含带日期那份）是 7.0 线快照。
+上面四个正式名永远指向"当前该刷/该装的那一份"，名字不随构建变。
 
 **发版上传用 `发布-VX.Y.Z/` 子目录**：根目录名不变，发版副本按 `SimpleDoppler-<版本>-<类型>` 重命名
-（`SimpleDoppler-2.1.2.apk` / `-PCTool.exe` / `-firmware.bin` / `-assets.bin`），同目录附
+（`SimpleDoppler-2.1.2.apk` / `-PCTool.exe` / `-firmware.bin`；2.1.2 这次没有 `-assets.bin` —— 6.3 线是单镜像，不需要资源包，磁盘上也确实没有这个文件），同目录附
 `SHA256SUMS.txt` / `MD5SUMS.txt` / `发布说明-V2.1.2.md`，整个目录可直接拖进 GitHub release。
 
 **两条固件线隔离（6.3 / 7.0）**：`firmware/` = 7.0 线（`CMakePresets.json:106 VERSION_STRING_2 = v7.0.0`，产物 `f4hwn.fusion.image.bin` + `f4hwn.fusion.assets.bin`，build 目录 `firmware/build/Fusion`）；
@@ -26,23 +31,44 @@ APK 和 bin 都是**可再生产物**，不是源码真相。要看现在整体�
 **6.3 线只认 git 里那份交付字节**：`archive/firmware-6.3.0/` 是历史快照，直接重编不成立 —— `App/app/doppler.c:556` 引用缺失的 `gRxTimerCountdown_500ms`（`BUILD_EXIT=1`）；`App/ui/ui.h:45` 附近的 `DISPLAY_DOPPLER` 只在 `ENABLE_FEAT_F4HWN_DOPPLER` 下存在，而 `CMakePresets.json` 里 `SSTV` preset（`ENABLE_FEAT_F4HWN_DOPPLER: true`、`TARGET f4hwn.sstv`）只有 configure preset，`cmake --build --preset SSTV` 报 `No such build preset`；该树的 `doppler.h` 还带着 7.0 线内容（`DPH_FW_NAME "SimpleDoppler V3"`、`DPH_VERSION 6u`）。结论：2.1.2 发版固件 = `git show '31042f8^:交付/f4hwn.sstv.doppler.bin'`（107,592 B / md5 `277e2747…` / sha256 `403fe312…`），校验由 `scripts/check_fw_lines.py` 钉死。
 
 旧版本进 `历史-YYYYMMDD/`，文件名带 `-日期-HHMM-<md5 前 8 位>`，只用于回滚与对照。
-**不要当现状用。**（2026-11-07 整理时历史目录已清空，只剩当前这一份。）
+**不要当现状用。**（2026-11-28 13:2x 实测：`历史-20261128/` 里有 6 个文件，见下面核对表。）
 
 ## 当前交付件
 
 | 文件 | 大小 | md5 | 说明 |
 |---|---|---|---|
-| `f4hwn.fusion.image.bin` | 120,408 | `c4472c1cb24a8761b3be8662d0ae9d35` | **7.0 线固件镜像（Fusion 多系统槽）**：2026-11-28 00:52 从 HEAD `ea515c7` 重编，FLASH 119,520/118 KB（98.91%）、RAM 13,600/16 KB（83.01%）、`DPH_FW_TAG "v7.0.0"`（`CMakePresets.json:106`）、`DPH_VERSION 6u`（min 5）。必须与下面 assets **成对**写入同一 128 KiB 槽。构建命令见 HANDOFF「编固件」 |
-| `f4hwn.fusion.assets.bin` | 9,190 | `4686fb65703b06c1a73d486653ad1439` | **资源包**：FW_ASSETS 9,158/16,352 B（56.01%），与 image 同一次构建（2026-11-28 00:52）产出；单独烧 image 会缺资源 |
-| `SimpleDoppler.exe` | 28,763,113 | `3831a4a5a743640d5573ed8813df00cb` | **PC 工具 exe（V2.1.2 配套）**：2026-11-28 01:43 PyInstaller（含表区自动选线 6.3 `0x162000` / 7.0 `0x1BA000` + 表地址重定位） 打包自 `pctool/app/doppler_tool.py`；`doppler_tool.py:128 APP_VERSION = "2.1.2"`（本轮改的唯一源码行），标题栏与日志首行显示 `简单多普勒 v2.1.2`。单文件、无控制台，内含 sat_pics / ico / lang_en.json / builtin_tle.json / data/amateur_allow.json。上一份（11-22）在 `历史-20261128/` |
+| `f4hwn.fusion.image.bin` | 118,232 | `d65f5617e565016aae8ec5fdfdbabd2b` | **7.0 线固件镜像（Fusion 多系统槽）**：2026-11-28 11:50 构建（`f520ead` 时点），FLASH/RAM 占用见 `shared/devloop/evidence/handoff-diff.md` #12/#13、`DPH_FW_TAG "v7.0.0"`（`CMakePresets.json:106`）、`DPH_VERSION 6u`（min 5）。必须与下面 assets **成对**写入同一 128 KiB 槽。构建命令见 HANDOFF「编固件」 |
+| `f4hwn.fusion.assets.bin` | 9,190 | `2de687c3ea0a7d68f3f1d54c2ddc547b` | **资源包**：FW_ASSETS 9,158/16,352 B（56.01%），与 image 同一次构建（2026-11-28 11:50）产出；单独烧 image 会缺资源 |
+| `SimpleDoppler.exe` | 28,764,458 | `0f60d4c5218e96437065d2805d789879` | **PC 工具 exe（V2.1.2 配套）**：2026-11-28 11:09 PyInstaller（`发布-V2.1.2/` 里 01:43 那份 28,763,113 B 是另一次打包）（含表区自动选线 6.3 `0x162000` / 7.0 `0x1BA000` + 表地址重定位） 打包自 `pctool/app/doppler_tool.py`；`doppler_tool.py:128 APP_VERSION = "2.1.2"`（本轮改的唯一源码行），标题栏与日志首行显示 `简单多普勒 v2.1.2`。单文件、无控制台，内含 sat_pics / ico / lang_en.json / builtin_tle.json / data/amateur_allow.json。上一份（11-22）在 `历史-20261128/` |
 | `f4hwn.sstv.doppler.bin` | 107,592 | `277e274787d47174c3dddeb9ee437f4d` | **6.3 线最后交付镜像（V2.1.2 配套固件）**：从 git 历史取出 `git show '31042f8^:交付/f4hwn.sstv.doppler.bin'`，与 V2.1.1（`24f2488`）发版时同一份字节（sha256 `403fe31230c90848ee9cef8057d3eb6950def145753fef67ad3b62ad1bdc7ad8`），strings 内 `UV-K5 Firmware, F4HWN v6.3.0` + `F4HWN MULTIBOOT`；单镜像、不需 assets 配对。2026-11-28 按“我要 6.3 最后一个版本”口径恢复（原文件被 `31042f8` 删除，见 `DELETED.md:19`） |
 | `SimpleDoppler-2.1.2.apk` | 11,976,314 | `3099fc4b1a04a6cd023da5f32792695b` | **SimpleDoppler V2.1.2 发版件**：app 仓库 `5b3c568 release: SimpleDoppler V2.1.2`，versionCode 12 / versionName 2.1.2，minSdk 22 / targetSdk 34。release 构建（R8 压缩 + 资源名混淆、4 个 dex、带 baseline profile），debug 证书签（SHA-256 `8f6ba36cfba58ab8f4630d762dab3429f91b23e98a84b0b21de8b29a8978e346`，与历史包同证书，可直接覆盖升级）。sha256 `64dad908a712180c2e717644ec5f7152b1e70c957d99674369de1543f827c6f6`。2026-11-28 00:34 离线 Gradle 8.7 + JDK21 + SDK34 构建。旧的 `SimpleDoppler.apk`（19,015,947）是 **debug 构建**，仅供调试，不要发版 |
-| `F4HWN-Doppler.apk` | 17,018,530 | `e365401efcbcd539c2187e07bf04bf7a` | **debug 构建的 2.0.0-m5**（versionCode 2）。五批改造 + 罗盘重写 + 锁竖屏 + 批④ 地图页 + 11 模式端到端 + **版面按 360×672 重排（全宽铺满、字不压扁）**都在里面，单测 118 项全绿，`verify.sh` 全绿（2026-11-08 03:00 构建：罗盘 280dp、指向轴锁死 +Z、近天顶（仰角≥78°）改用天顶口径；跟踪页数据重排无互压；地图页全屏 + 半透明玻璃时间条 + 点星气泡（长按展开）；键弹起不缩页、底栏常显）。**debug 证书**，正式发版要换签名（交接-40 §三 B5） |
+| `F4HWN-Doppler.apk` | 18,563,136 | `8926c2c4bd222233e782bd16ade126c2` | **debug 构建的 2.0.0-m5**（versionCode 2）。五批改造 + 罗盘重写 + 锁竖屏 + 批④ 地图页 + 11 模式端到端 + **版面按 360×672 重排（全宽铺满、字不压扁）**都在里面，单测 118 项全绿，`verify.sh` 全绿（2026-11-08 03:00 构建：罗盘 280dp、指向轴锁死 +Z、近天顶（仰角≥78°）改用天顶口径；跟踪页数据重排无互压；地图页全屏 + 半透明玻璃时间条 + 点星气泡（长按展开）；键弹起不缩页、底栏常显）。**debug 证书**，正式发版要换签名（交接-40 §三 B5） |
+| `SimpleDoppler.apk` | 19,015,947 | `d3b072b318d4d95d5f81111995b4cc5a` | **debug 构建（不发版）**：2026-11-22 20:10，包名 `com.f4hwn.doppler2`（解 AndroidManifest 实测）。只用于调试对照 |
+| `f4hwn.fusion.doppler.20261128.bin` | 127,438 | `b80c5b527393df7944a6a6a5e9d3d81a` | **7.0 线整片 bin 快照（2026-11-28 11:50）**：比同批 `f4hwn.fusion.image.bin` 大 9,206 B；刷槽用 image，这份留作对照（多出的 9,206 B 构成未逐字节比对，[待确认]） |
 
-刷新指纹：
+### 核对结论（2026-11-28 13:2x 逐文件现算 md5，命令见本节末）
+
+| 文件 | 磁盘实测（字节 / md5） | 本文原先写的 | 结论 |
+|---|---|---|---|
+| `f4hwn.fusion.image.bin` | 118,232 / `d65f5617…` | 120,408 / `c4472c1c…` | 对不上，本文已按磁盘改。120,408 B 那两份在 `历史-20261128/`（md5 `5d2375b3…` / `4cf46806…`），也不是 `c4472c1c…` |
+| `f4hwn.fusion.assets.bin` | 9,190 / `2de687c3…` | 9,190 / `4686fb65…` | 大小对、md5 对不上，已改；`4686fb65…` 那份在 `历史-20261128/` |
+| `SimpleDoppler.exe` | 28,764,458 / `0f60d4c5…` | 28,763,113 / `3831a4a5…` | 对不上，已改；`3831a4a5…` 是 `发布-V2.1.2/SimpleDoppler-2.1.2-PCTool.exe`（另一次打包） |
+| `f4hwn.sstv.doppler.bin` | 107,592 / `277e2747…` | 107,592 / `277e2747…` | 一致；sha256 `403fe312…` 与 `发布-V2.1.2/` 的 `-firmware.bin` 相同（同一份拷贝） |
+| `SimpleDoppler-2.1.2.apk` | 11,976,314 / `3099fc4b…` | 11,976,314 / `3099fc4b…` | 一致；sha256 `64dad908…`，与 `发布-V2.1.2/` 那份同字节 |
+| `F4HWN-Doppler.apk` | 18,563,136 / `8926c2c4…` | 17,018,530 / `e365401e…` | 对不上，已改（磁盘 mtime 2026-11-14 16:18）。原文「单测 118 项」无法从 APK 反查 → **[待确认]**，确认法：`apkanalyzer manifest version-name` 或装包后看关于页（本机没装 apkanalyzer） |
+| `SimpleDoppler.apk` | 19,015,947 / `d3b072b3…` | 表里没有 | 已在上面补一行 |
+| `f4hwn.fusion.doppler.20261128.bin` | 127,438 / `b80c5b52…` | 表里没有 | 已在上面补一行 |
+| `发布-V2.1.2/` 三件 + 两份清单 | apk 11,976,314 / exe 28,763,113 / bin 107,592，`MD5SUMS.txt` 三行与 `SHA256SUMS.txt` 三行现算逐条一致 | 一致 | 不用改 |
+| `历史-20261128/` 6 个文件 | exe 28,761,853；assets 三份都 9,190；image 两份都 120,408 | 未列 | 已在上文补说明 |
+
+复核命令（在仓根跑）：`md5sum artifacts/*.apk artifacts/*.exe artifacts/*.bin artifacts/发布-V2.1.2/*`。
+
+## 刷新指纹
 
 ```bash
-md5sum 交付/f4hwn.sstv.doppler.bin 交付/F4HWN-Doppler.apk
+cd artifacts
+md5sum f4hwn.sstv.doppler.bin f4hwn.fusion.image.bin f4hwn.fusion.assets.bin *.apk *.exe
+sha256sum 发布-V2.1.2/*   # 与 SHA256SUMS.txt 逐行比对
 ```
 
 PC 工具另有**单文件 exe**（桌面 `无线电\DopplerPass.exe`，34,883,445 B，
@@ -139,9 +165,9 @@ md5 `fa1c14fd418e111e4b08373c253efedb`，2026-11-01 17:52 打包，包的是 11-
 
 ## 装机顺序
 
-1. 刷 `f4hwn.sstv.doppler.bin`（用官方升级工具或本目录的 PC 工具，**擦写期间不能断电**）。
-2. 装 `F4HWN-Doppler.apk`（Android 8+；13+ 首次启动会要通知权限）。
-3. App 里：设置 → 连接（USB 或网络桥 7878）→ 设台站经纬度 → 卫星页选星 → 「手机接管」。
+1. 刷固件：6.3 线 = `f4hwn.sstv.doppler.bin`（107,592 B，单镜像、不需 assets）；7.0 线 = `f4hwn.fusion.image.bin`（118,232 B）**加** `f4hwn.fusion.assets.bin`（9,190 B），两份必须写进同一个 128 KiB 槽。用官方升级工具或本目录的 PC 工具，**擦写期间不能断电**。
+2. 装 APK：发版用 `SimpleDoppler-2.1.2.apk`（11,976,314 B，release 构建）；调试用 `SimpleDoppler.apk`（19,015,947 B，debug 证书）。Android 8+；13+ 首次启动会要通知权限。
+3. App 里：设置 → 连接（USB 或网络桥 7878）→ 设台站经纬度 → 卫星页选星 → 「手机接管」。三个 APK 的包名实测都是 `com.f4hwn.doppler2`（解 AndroidManifest）。
 
 安卓真机装包的完整坑（亮屏解锁、通知栏收、vivo 确认页、`am force-stop com.vivo.easyshare`）
 见 `文档/真机安装-安卓.md`。
@@ -149,7 +175,7 @@ md5 `fa1c14fd418e111e4b08373c253efedb`，2026-11-01 17:52 打包，包的是 11-
 ## 已知未验（照实说）
 
 - **固件 17 条修复里只有 E1~E4 上过真机**，E6~E9 与 D5 至今没点过。
-- 固件编译绿 + 76 条仿真断言（`build.sh all`）+ 16 条阳性对照（`negctl.sh 1..16`）**都没有上过真手台**。
+- 固件编译绿 + 仿真 125 检查（`bash firmware/tests/sim/build.sh all`，fail=0 / skip=1）+ 负控 21 条（红 14 + 静态红 2，弃用 5，`negctl_all.sh`）**都没有上过真手台**。数字口径见 `shared/devloop/evidence/gate-2026-11-28_130853/summary.tsv`。
 - 写表全流程（整表写入 + 整表回读比对）没在真机上跑完整过 —— 会擦手台 flash 同区域，要人守着。
 - 写表后**当场重载**与**掉电重启后**表还在不在：这一轮给重载补了信道保护（页面没开着时
   只刷新"有没有表"，不装条目），所以「写完表屏幕没变」不再一定是 bug，得先确认当时在不在多普勒页上。
