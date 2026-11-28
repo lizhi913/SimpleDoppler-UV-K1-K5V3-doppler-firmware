@@ -894,6 +894,19 @@ bool DOPPLER_SetExtControl(bool on)
             phase = hdr_valid ? DPH_PHASE_READY : DPH_PHASE_EMPTY;
         else
             dph_restore_radio();
+        if (active && hdr_valid) {
+            /* Bug 1: the phone pushed rx10/tx10 straight into cur_entry while it had
+               control, so a bare phase flip leaves READY parked on the last AOS sample.
+               Reload the flashed entry (operator's cur_idx untouched), drop the
+               timeline and re-tune the nominal downlink. */
+            dph_load_entry(cur_idx);
+            elapsed_ms = 0;
+            step_ms_acc = 0;
+            post_idle_10ms = 0;
+            last_freq = 0;
+            dph_set_freq(cur_entry.freq10);
+            gUpdateDisplay = true;
+        }
     }
     return true;
 }
