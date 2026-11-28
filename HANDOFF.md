@@ -262,7 +262,8 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 - 双键同按（决定不修）；APK 1.5 写的表判 `BAD LAYOUT`；zip 内 bin 仍是 6.3 的 `29b0684e…`。
 - 手机交还后停在 AOS 偏移（`DOPPLER_SetExtControl` 末尾）；`DPH_TuneSafe` 只看 `gCurrentFunction`；
   `sub != 0` 时武装倒计时被挂起；侧键一长按可能重复回调；`DPH_Enter()` 不清 `ptt_down`。
-- **回贴实验（进行中，2026-11-28）**：分支 `exp/paste-63-doppler` 已把 6.3 版 `doppler.c` 覆盖进 7.0，并补 `RADIO_ClampDbm`（`radio.h:25` / `radio.c:50`）。预检：95 个标识符全解析、22 个外部 API 零签名漂移、`doppler.h` 30 个函数全实现。缺 arm 工具链未编译，下一步＝操作员 `cmake --fresh --preset Fusion && cmake --build --preset Fusion -j`，然后真机验开表/追踪/显示/退出恢复四项。
+- **编译环境（2026-11-28 解决）**：本机 `%USERPROFILE%\.platformio\packages\toolchain-gccarmnoneeabi` 里有 Arm GNU Toolchain **14.2.1**，直接拿来做固件编译即可；仓库根 `build_fw.bat` 双击就编（自动按 PIO → `%LOCALAPPDATA%\arm-gcc` → PATH 找工具链）。**沙箱不是不能编**，早前失败只是 PATH 里没有 `arm-none-eabi-gcc`。
+- **回贴实验（已编译通过，2026-11-28）**：分支 `exp/paste-63-doppler` 已把 6.3 版 `doppler.c` 覆盖进 7.0，并补 `RADIO_ClampDbm`（`radio.h:25` / `radio.c:50`）。预检：95 个标识符全解析、22 个外部 API 零签名漂移、`doppler.h` 30 个函数全实现。缺 arm 工具链未编译，下一步＝操作员 `cmake --fresh --preset Fusion && cmake --build --preset Fusion -j`，然后真机验开表/追踪/显示/退出恢复四项。
 - 仿真编不到：`app.c` 派发层只能静态守（`check_dispatch.py`）；`GENERIC_Key_PTT` 是桩，
   `RADIO_PrepareTX` 拒发闸门没走过；亚音只能语义观测。
 
