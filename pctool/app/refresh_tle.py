@@ -127,7 +127,11 @@ def parse(text, fetched_at=None):
 
 
 def period_min(line2):
-    return 1440.0 / float(line2[52:63])
+    """由 TLE 第二行取轨道周期（分钟）。缓存里可能混入截断/混行的坏行，取不到就返回 0.0，绝不抛异常。"""
+    try:
+        return 1440.0 / float(line2[52:63])
+    except (TypeError, ValueError, ZeroDivisionError, IndexError):
+        return 0.0
 
 
 # ── 合并 ─────────────────────────────────────────────────────────────
@@ -422,8 +426,12 @@ def main():
             timeout = float(a.split("=", 1)[1])
         elif a.startswith("--only="):
             only = {x.strip() for x in a.split("=", 1)[1].split(",") if x.strip()}
+        elif a == "--only" and i + 1 < len(argv):
+            only = {x.strip() for x in argv[i + 1].split(",") if x.strip()}
         elif a.startswith("--skip="):
             skip = {x.strip() for x in a.split("=", 1)[1].split(",") if x.strip()}
+        elif a == "--skip" and i + 1 < len(argv):
+            skip = {x.strip() for x in argv[i + 1].split(",") if x.strip()}
         elif a == "--stale":
             stale_days = PC_TTL_DAYS
             if i + 1 < len(argv) and argv[i + 1].replace(".", "", 1).isdigit():

@@ -803,7 +803,7 @@ def merge_cached(sats, cache):
 
     为什么必须并：celestrak 的 GROUP=amateur 只回 96 颗，**不含 67287
     (RS90S)**；AMSAT 的 nasabare 是 97 颗，也不含它。这些星只活在本地的
-    tle_cache.json（15,985 条）里。以前联网分支直接 `sats = []` 重建，
+    tle_cache.json 里（条数随每次刷新变化，别在这里写死：2026-11-28 实测 15,965 条）。以前联网分支直接 `sats = []` 重建，
     点一次「更新 TLE」就把缓存池整个盖掉 —— 之后在 exe 里怎么模糊都搜不到
     RS90S，而界面上明明写着"已更新"。
 
