@@ -1,0 +1,573 @@
+[
+  [
+    {
+      "text": "$S",
+      "font": "tiny",
+      "x": 3,
+      "y": 1,
+      "align": "left"
+    },
+    {
+      "text": "$N/$T",
+      "font": "tiny",
+      "x": 126,
+      "y": 1,
+      "align": "right"
+    },
+    {
+      "text": "TX $Y",
+      "font": "tiny",
+      "x": 3,
+      "y": 21,
+      "align": "left"
+    },
+    {
+      "text": "$Z",
+      "font": "tiny",
+      "x": 85,
+      "y": 21,
+      "align": "right"
+    },
+    {
+      "text": "EL $M",
+      "font": "tiny",
+      "x": 4,
+      "y": 30,
+      "align": "left"
+    },
+    {
+      "text": "DUR $U",
+      "font": "tiny",
+      "x": 126,
+      "y": 40,
+      "align": "right"
+    },
+    {
+      "text": "$C",
+      "font": "tiny",
+      "x": 83,
+      "y": 1,
+      "align": "right"
+    },
+    {
+      "text": "$!",
+      "font": "tiny",
+      "x": 2,
+      "y": 49,
+      "align": "left"
+    },
+    {
+      "text": "EXIT",
+      "font": "tiny",
+      "x": 126,
+      "y": 49,
+      "align": "right"
+    },
+    {
+      "text": "$R",
+      "font": "tiny",
+      "x": 103,
+      "y": 12,
+      "align": "left"
+    },
+    {
+      "text": "BW $-",
+      "font": "tiny",
+      "x": 33,
+      "y": 30,
+      "align": "left"
+    },
+    {
+      "text": "$B $A",
+      "font": "tiny",
+      "x": 126,
+      "y": 32,
+      "align": "right"
+    },
+    {
+      "text": "SW $W",
+      "font": "tiny",
+      "x": 4,
+      "y": 38,
+      "align": "left"
+    },
+    {
+      "text": "RX $F",
+      "font": "bold",
+      "x": 3,
+      "y": 11,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "RX $F",
+      "font": "bold",
+      "x": 3,
+      "y": 8,
+      "align": "left"
+    },
+    {
+      "text": "TX $Y",
+      "font": "tiny",
+      "x": 3,
+      "y": 16,
+      "align": "left"
+    },
+    {
+      "text": "$Z",
+      "font": "tiny",
+      "x": 104,
+      "y": 16,
+      "align": "right"
+    },
+    {
+      "text": "",
+      "font": "bar",
+      "x": 2,
+      "y": 47,
+      "align": "left"
+    },
+    {
+      "text": "EL $E",
+      "font": "tiny",
+      "x": 7,
+      "y": 29,
+      "align": "left"
+    },
+    {
+      "text": "$P%",
+      "font": "tiny",
+      "x": 109,
+      "y": 47,
+      "align": "right"
+    },
+    {
+      "text": "$G km",
+      "font": "tiny",
+      "x": 7,
+      "y": 35,
+      "align": "left"
+    },
+    {
+      "text": "$L",
+      "font": "tiny",
+      "x": 125,
+      "y": 6,
+      "align": "right"
+    },
+    {
+      "text": "$Q",
+      "font": "tiny",
+      "x": 60,
+      "y": 16,
+      "align": "left"
+    },
+    {
+      "text": "$H km/s",
+      "font": "tiny",
+      "x": 7,
+      "y": 41,
+      "align": "left"
+    },
+    {
+      "text": "$O Hz",
+      "font": "tiny",
+      "x": 97,
+      "y": 35,
+      "align": "right"
+    },
+    {
+      "text": "$D",
+      "font": "bold",
+      "x": 104,
+      "y": 24,
+      "align": "right"
+    },
+    {
+      "text": "dB",
+      "font": "bold",
+      "x": 107,
+      "y": 24,
+      "align": "left"
+    },
+    {
+      "text": "$*s",
+      "font": "tiny",
+      "x": 114,
+      "y": 35,
+      "align": "left"
+    },
+    {
+      "text": "BW $-",
+      "font": "tiny",
+      "x": 7,
+      "y": 23,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "PASS COMPLETE",
+      "font": "bold",
+      "x": 7,
+      "y": 4,
+      "align": "left"
+    },
+    {
+      "text": "DUR $U",
+      "font": "tiny",
+      "x": 7,
+      "y": 35,
+      "align": "left"
+    },
+    {
+      "text": "EXIT",
+      "font": "tiny",
+      "x": 126,
+      "y": 46,
+      "align": "right"
+    },
+    {
+      "text": "73!",
+      "font": "bold",
+      "x": 76,
+      "y": 29,
+      "align": "left"
+    },
+    {
+      "text": "$S",
+      "font": "bold",
+      "x": 7,
+      "y": 14,
+      "align": "left"
+    },
+    {
+      "text": "SW $W",
+      "font": "tiny",
+      "x": 7,
+      "y": 43,
+      "align": "left"
+    },
+    {
+      "text": "MAX EL:$M",
+      "font": "tiny",
+      "x": 7,
+      "y": 27,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "$@",
+      "font": "bold",
+      "x": 7,
+      "y": 8,
+      "align": "left"
+    },
+    {
+      "text": "EXIT",
+      "font": "tiny",
+      "x": 126,
+      "y": 46,
+      "align": "right"
+    }
+  ],
+  [
+    {
+      "text": "SET CLOCK",
+      "font": "bold",
+      "x": 2,
+      "y": 4,
+      "align": "left"
+    },
+    {
+      "text": "$C",
+      "font": "big",
+      "x": 1,
+      "y": 2,
+      "align": "center"
+    },
+    {
+      "text": "$I",
+      "font": "tiny",
+      "x": 20,
+      "y": 38,
+      "align": "center"
+    },
+    {
+      "text": "TYPE MMDDHHMMSS",
+      "font": "tiny",
+      "x": 39,
+      "y": 46,
+      "align": "left"
+    },
+    {
+      "text": "MENU OK",
+      "font": "tiny",
+      "x": 2,
+      "y": 46,
+      "align": "left"
+    },
+    {
+      "text": "EXIT",
+      "font": "tiny",
+      "x": 126,
+      "y": 46,
+      "align": "right"
+    }
+  ],
+  [
+    {
+      "text": "CALIBRATE",
+      "font": "bold",
+      "x": 2,
+      "y": 1,
+      "align": "left"
+    },
+    {
+      "text": "1 PRESS M START",
+      "font": "tiny",
+      "x": 2,
+      "y": 9,
+      "align": "left"
+    },
+    {
+      "text": "2 WAIT 10-30 MIN",
+      "font": "tiny",
+      "x": 2,
+      "y": 17,
+      "align": "left"
+    },
+    {
+      "text": "3 TYPE HHMMSS",
+      "font": "tiny",
+      "x": 2,
+      "y": 25,
+      "align": "left"
+    },
+    {
+      "text": "4 PRESS MENU",
+      "font": "tiny",
+      "x": 2,
+      "y": 33,
+      "align": "left"
+    },
+    {
+      "text": "EL $K   REAL $I",
+      "font": "tiny",
+      "x": 2,
+      "y": 41,
+      "align": "left"
+    },
+    {
+      "text": "CAL $X",
+      "font": "tiny",
+      "x": 2,
+      "y": 49,
+      "align": "left"
+    },
+    {
+      "text": "EXIT",
+      "font": "tiny",
+      "x": 126,
+      "y": 46,
+      "align": "right"
+    }
+  ],
+  [
+    {
+      "text": "DOPPLER INFO",
+      "font": "bold",
+      "x": 2,
+      "y": 1,
+      "align": "left"
+    },
+    {
+      "text": "FW $# $%",
+      "font": "tiny",
+      "x": 2,
+      "y": 9,
+      "align": "left"
+    },
+    {
+      "text": "BASE F4HWN",
+      "font": "tiny",
+      "x": 2,
+      "y": 17,
+      "align": "left"
+    },
+    {
+      "text": "DEV  BG0FPJ",
+      "font": "tiny",
+      "x": 49,
+      "y": 17,
+      "align": "left"
+    },
+    {
+      "text": "PH $? $= $J",
+      "font": "tiny",
+      "x": 2,
+      "y": 25,
+      "align": "left"
+    },
+    {
+      "text": "TBL $^ T $<",
+      "font": "tiny",
+      "x": 1,
+      "y": 33,
+      "align": "left"
+    },
+    {
+      "text": "CAL $> UP $+",
+      "font": "tiny",
+      "x": 2,
+      "y": 41,
+      "align": "left"
+    },
+    {
+      "text": "EXIT",
+      "font": "tiny",
+      "x": 126,
+      "y": 46,
+      "align": "right"
+    }
+  ],
+  [
+    {
+      "text": "PRE-LISTEN",
+      "font": "bold",
+      "x": 2,
+      "y": 1,
+      "align": "left"
+    },
+    {
+      "text": "TX $Y",
+      "font": "tiny",
+      "x": 5,
+      "y": 22,
+      "align": "left"
+    },
+    {
+      "text": "AOS $B $A",
+      "font": "tiny",
+      "x": 3,
+      "y": 48,
+      "align": "left"
+    },
+    {
+      "text": "$D dB",
+      "font": "bold",
+      "x": 123,
+      "y": 32,
+      "align": "right"
+    },
+    {
+      "text": "$R",
+      "font": "bold",
+      "x": 46,
+      "y": 33,
+      "align": "right"
+    },
+    {
+      "text": "$C",
+      "font": "tiny",
+      "x": 88,
+      "y": 2,
+      "align": "left"
+    },
+    {
+      "text": "$Z",
+      "font": "tiny",
+      "x": 113,
+      "y": 22,
+      "align": "right"
+    },
+    {
+      "text": "EXIT",
+      "font": "tiny",
+      "x": 126,
+      "y": 46,
+      "align": "right"
+    },
+    {
+      "text": "RX $F",
+      "font": "bold",
+      "x": 5,
+      "y": 12,
+      "align": "left"
+    },
+    {
+      "text": "$Q",
+      "font": "tiny",
+      "x": 68,
+      "y": 22,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "POST-LISTEN",
+      "font": "bold",
+      "x": 2,
+      "y": 1,
+      "align": "left"
+    },
+    {
+      "text": "TX $Y",
+      "font": "tiny",
+      "x": 5,
+      "y": 22,
+      "align": "left"
+    },
+    {
+      "text": "$D dB",
+      "font": "bold",
+      "x": 123,
+      "y": 32,
+      "align": "right"
+    },
+    {
+      "text": "$C",
+      "font": "tiny",
+      "x": 120,
+      "y": 2,
+      "align": "right"
+    },
+    {
+      "text": "$Z",
+      "font": "tiny",
+      "x": 113,
+      "y": 22,
+      "align": "right"
+    },
+    {
+      "text": "EXIT",
+      "font": "tiny",
+      "x": 126,
+      "y": 46,
+      "align": "right"
+    },
+    {
+      "text": "RX $F",
+      "font": "bold",
+      "x": 5,
+      "y": 12,
+      "align": "left"
+    },
+    {
+      "text": "$Q",
+      "font": "tiny",
+      "x": 68,
+      "y": 22,
+      "align": "left"
+    },
+    {
+      "text": "73!",
+      "font": "bold",
+      "x": 21,
+      "y": 39,
+      "align": "left"
+    }
+  ]
+]
