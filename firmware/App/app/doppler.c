@@ -479,9 +479,13 @@ void DOPPLER_Start(void)
     if (ptt_down || so50_tx) {
         ptt_down = false;
         so50_tx  = false;
-        side1_down = false;
         GENERIC_Key_PTT(false);
     }
+    /* Bug 4: the edge latch must not survive a page visit. A press rejected on READY
+       (no carrier, both flags stay false) and never released here would otherwise
+       swallow the next real press on the rebuilt page. Safe to clear unconditionally:
+       any latch that still matters was accompanied by a carrier, released just above. */
+    side1_down = false;
     DOPPLER_LoadCal();
     dph_save_radio();
     if (gTxVfo)
