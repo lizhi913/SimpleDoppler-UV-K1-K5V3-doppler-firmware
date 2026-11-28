@@ -5,6 +5,33 @@
 
 ---
 
+> **这是历史文档（2026-11-07 grill 的落地契约），含已过期结论；现状以 [HANDOFF.md](../HANDOFF.md) 为准。**
+> 2026-11-28 复核结果见下方 §0：失效条目别再照抄，未列的条目引用前按同法核一遍代码。
+
+## 0. 2026-11-28 复核：仍有效 / 已失效
+
+**已失效**（代码已走在前面）：
+
+| 条目 | 文档说 | 现在 | 证据 |
+|---|---|---|---|
+| §1 信息架构 | 底栏五项（卫星/SSTV/天图/地图/设置） | **3 个 Tab**（卫星/天图/设置），电台页并进设置 | `app/app/src/main/java/com/f4hwn/doppler2/ui/AppRoot.kt:63-67` |
+| §6.1 设计基准 | 360×780 dp | **360×672 dp** | `.../ui/layout/LayoutDoc.kt:26` `DESIGN_W=360f`、`:37` `DESIGN_H=672f`；`:31-34` 注释：780 会 scale 0.86 + 右侧 45 dp 黑边（2026-11-08 操作员报「显示不全」） |
+| §6.4 技术形态 | Vite + React + TS 工程，落 `多普勒/PC工具/App排版器/` | 单文件 `pctool/scripts/layout_editor.html`（31,521 B） | 全仓 `vite.config*` / `package.json` find 0 命中 |
+| §11 交付批次 | 2026-11-07 批①/批② 进度 | 历史记录；当前进度看 HANDOFF §0 | `HANDOFF.md` 0.2 |
+
+**仍有效**（有代码指针）：
+
+| 条目 | 断言 | 证据 |
+|---|---|---|
+| §2 | 写表是从详情页出发的一次动作（吸底浮条） | `WriteSheet.kt`；`AppRoot.kt:90` 注释 |
+| §4 | 地图页存在（世界底图 + 星下点轨迹） | `LayoutMapScreen.kt`、`MapCustoms.kt` |
+| §6.5 | 绑定表达式由自写解析器处理，不执行任意代码 | `Expr.kt` |
+| §6.6 | 动作表白名单（`nav.detail`/`cart.write` 等） | `LayoutListScreen.kt:192`、`LayoutMapScreen.kt:196`、`LayoutSkyScreen.kt:151`（`nav.detail`）、`LayoutDetailScreen.kt:164`（`cart.write`） |
+
+`[待确认]`：§3 天图、§5 跟踪页语义、§6.7 分发回退、§7–§10 未逐条对代码核。确认方法：按节名到 `app/app/src/main/java/com/f4hwn/doppler2/` 找对应 Composable，或跑一次 App 看实际界面。
+
+---
+
 ## 1. 信息架构：底栏五项
 
 | 序 | Tab | 内容 |

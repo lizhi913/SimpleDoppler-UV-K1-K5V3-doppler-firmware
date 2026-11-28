@@ -16,7 +16,7 @@
 | `临时/` | 未单独统计 | 临时文件目录，内容无引用 | 不用找回 |
 | `交付/SimpleDoppler.bin` | 127,054 B | 过期镜像（6.3 衍生版），被 7.0 一对 bin 取代 | **git 有**：`git show 31042f8^:"交付/SimpleDoppler.bin" > SimpleDoppler.bin` |
 | `交付/SimpleDoppler-1.0.1.bin` | 未记录（小于 127,054 B） | 更早的过期镜像 | **git 有**：`git show 31042f8^:"交付/SimpleDoppler-1.0.1.bin" > SimpleDoppler-1.0.1.bin` |
-| `交付/f4hwn.sstv.doppler.bin` | 107,592 B（6.3） | 6.3 最后交付镜像。**2026-11-28 已恢复**：按 V2.1.2 发版口径原样取回，落 `artifacts/f4hwn.sstv.doppler.bin`（md5 `277e274787d47174c3dddeb9ee437f4d`）与 `artifacts/发布-V2.1.2/SimpleDoppler-2.1.2-firmware.bin`；7.0 线 `f4hwn.fusion.*` 同时保留，两条线并存 | **git 有**：`git show 31042f8^:"交付/f4hwn.sstv.doppler.bin" > f4hwn.sstv.doppler.bin`。按 6.3 源码重编**不可行**：`archive/firmware-6.3.0/` 是历史快照，`App/app/doppler.c:556` 引用缺失的 `gRxTimerCountdown_500ms`，`ui.h` 的 `DISPLAY_DOPPLER` 仅在 `ENABLE_FEAT_F4HWN_DOPPLER` 下编译，而 `SSTV` 只有 configure preset、没有 build preset，且其 `doppler.h` 已带 7.0 线内容（`DPH_FW_NAME "SimpleDoppler V3"`）——编出来的不是这份字节 |
+| `交付/f4hwn.sstv.doppler.bin` | 107,592 B（6.3） | 6.3 最后交付镜像。**2026-11-28 已恢复**：按 V2.1.2 发版口径原样取回，落 `artifacts/f4hwn.sstv.doppler.bin`（md5 `277e274787d47174c3dddeb9ee437f4d`）与 `artifacts/发布-V2.1.2/SimpleDoppler-2.1.2-firmware.bin`；7.0 线 `f4hwn.fusion.*` 同时保留，两条线并存 | **git 有**：`git show 31042f8^:"交付/f4hwn.sstv.doppler.bin" > f4hwn.sstv.doppler.bin`。按 6.3 源码重编**不可行**：`archive/firmware-6.3.0/` 是历史快照，其 `doppler.h:38/41` 已是 7.0 线内容（`DPH_FW_NAME "SimpleDoppler V3"`、`DPH_VERSION 6`），`DISPLAY_DOPPLER` 分派项又在 `ENABLE_FEAT_F4HWN_DOPPLER` 下才编译（`App/app/app.c:136-137`），且 `SSTV` 只有 configure preset（`CMakePresets.json:162`）、`buildPresets` 里没有它（`:330-362`）——编出来的不是这份字节。旧理由「`doppler.c:556` 引用缺失的 `gRxTimerCountdown_500ms`」是误报：符号定义在 `App/misc.c:205`、声明在 `App/misc.h:341` |
 
 只有最后三个 bin 是 git 跟踪的（`git show --diff-filter=D --name-only 31042f8` 可复核这三条）；
 其余目录/文件当时未跟踪，只能靠重跑脚本或重新构建生成。
@@ -37,4 +37,4 @@
 | `state-20261108-*.csv`、`phase-20261108-*.csv` | `shared/devloop/` | 真机取证数据，留着做对照 |
 | `evidence/20261126-*` | `shared/devloop/evidence/` | 7.0 抓屏验收现场（png + 903 B dump + report.html） |
 | `_shots/`（7.4 MB） | `app/_shots/` | 安卓侧截图，跟删掉的旧工作区 `_shots/` 不是同一批 |
-| 6.3 固件源码 | `../default-workspace/_park/固件源码/uvk1-v6.3.0` | 只读参考；与 7.0 `doppler.c` 差 2,527 行待合并 |
+| 6.3 固件源码 | `archive/firmware-6.3.0/`（旧路径 `_park/固件源码/uvk1-v6.3.0` 本机已不存在，2026-11-28 `ls` 报 No such file） | 只读参考；与 7.0 `doppler.c` 忽略空白只差 **52 行**（40 增 12 删，`git diff --no-index -w`），旧说的「2,527 行待合并」是缩进假象 |
