@@ -8,7 +8,7 @@
 - 版面静态守卫按 128×56 判出屏：`firmware/tests/sim/check_layout_overlap.py`（闸门第 2 步「静态守卫 1/2」）。
 - 进度条项有固件夹取上限：`shared/devloop/evidence/gate-2026-11-28_153533/4-pcverify.log:66` —— 固件把整条夹到 x≤39 / y≤49，编辑器只裁像素，两边画出来位置不同 → bar 的 y 必须 ≤49。
 
-## 重排后 page 1 坐标（.tmp/layout_6_3.json → gen_layout.py 生成）
+## 重排后 page 1 坐标（pctool/layouts/doppler_6_3.json → gen_layout.py 生成）
 
 | 项 | 旧 y | 新 y |
 |---|---|---|
@@ -34,4 +34,4 @@
 
 gate-2026-11-28_153657：步骤1 bin 127,698 B / 13 s；步骤2 仿真 checks=133 fail=0 skip=1；步骤3 负控 fail=6；步骤4 PC 层 14 层 OK=11 告警=2 跳过=1；步骤5 App 205 fail=0 skip=4（APK 18,625,050 B）；步骤6 跳过审计 6/6。
 
-截图：`.tmp/logs/ui_v4.png`（六页合成，128×56）、`.tmp/logs/run_before_after.png`（RUN 页前后对照）。
+截图：`shared/devloop/evidence/layout-pages-6.png`（六页合成，128×56）、`shared/devloop/evidence/layout-run-before-after.png`（RUN 页前后对照）。
