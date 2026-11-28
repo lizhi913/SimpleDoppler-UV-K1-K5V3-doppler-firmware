@@ -150,20 +150,21 @@ def check_structs():
         else:
             note(f"{label} {cname} = {csize} B（两侧一致）")
 
-    # 样点结构：固件里是匿名 typedef，用 DPH_PT_SIZE 对齐；PC 写死 "<hBHb"。
+    # 样点结构：固件里是匿名 typedef，用 DPH_PT_SIZE 对齐；PC 写死 "<hBHbH"
+    # （v6 起 8 B，末尾 u16 方位角；v5 旧表 6 B 只在读旧表时按 DPH_VERSION_MIN 分派）。
     m = re.search(r"#define DPH_PT_SIZE\s+(\d+)u", hdr)
     if not m:
         fail("doppler.h 里找不到 DPH_PT_SIZE")
     else:
         fw = int(m.group(1))
         zm = re.search(r'struct\.(?:pack|unpack_from)\(\s*"([^"]+)"', core)
-        psz = struct.calcsize("<hBHb")
+        psz = struct.calcsize("<hBHbH")
         if fw != psz:
-            fail(f"样点: 固件 DPH_PT_SIZE={fw} ≠ PC <hBHb> 的 {psz}")
+            fail(f"样点: 固件 DPH_PT_SIZE={fw} ≠ PC <hBHbH> 的 {psz}")
         else:
             note(f"样点 = {fw} B（两侧一致）")
-        if '"<hBHb"' not in core:
-            fail("doppler_core.py 里找不到样点格式 \"<hBHb\"（被改名了？）")
+        if '"<hBHbH"' not in core:
+            fail("doppler_core.py 里找不到样点格式 \"<hBHbH\"（被改名了？）")
 
 
 # ── 3 命令号 ────────────────────────────────────────────────────────────────
@@ -231,8 +232,8 @@ GEOM = [
     ("SAMPLE_OFF", "DPH_SAMPLE_OFF",  "SAMPLE_OFF", 0x1000),
     ("PASS_MAX",   "DPH_PASS_MAX",    "PASS_MAX",   102),
     ("ENTRY",      "DPH_ENTRY_SIZE",  "ENTRY",      40),
-    ("PT",         "DPH_PT_SIZE",     "PT",         6),
-    ("VERSION",    "DPH_VERSION",     "VERSION",    5),
+    ("PT",         "DPH_PT_SIZE",     "PT",         8),
+    ("VERSION",    "DPH_VERSION",     "VERSION",    6),
 ]
 
 

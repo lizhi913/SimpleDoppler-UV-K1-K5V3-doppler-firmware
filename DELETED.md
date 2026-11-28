@@ -16,7 +16,7 @@
 | `临时/` | 未单独统计 | 临时文件目录，内容无引用 | 不用找回 |
 | `交付/SimpleDoppler.bin` | 127,054 B | 过期镜像（6.3 衍生版），被 7.0 一对 bin 取代 | **git 有**：`git show 31042f8^:"交付/SimpleDoppler.bin" > SimpleDoppler.bin` |
 | `交付/SimpleDoppler-1.0.1.bin` | 未记录（小于 127,054 B） | 更早的过期镜像 | **git 有**：`git show 31042f8^:"交付/SimpleDoppler-1.0.1.bin" > SimpleDoppler-1.0.1.bin` |
-| `交付/f4hwn.sstv.doppler.bin` | 107,592 B（6.3） | 6.3 最后交付镜像，已由 `artifacts/f4hwn.fusion.image.bin`（120,408 B）+ `f4hwn.fusion.assets.bin`（9,190 B）取代 | **git 有**：`git show 31042f8^:"交付/f4hwn.sstv.doppler.bin" > f4hwn.sstv.doppler.bin`；或按 6.3 源码重编 |
+| `交付/f4hwn.sstv.doppler.bin` | 107,592 B（6.3） | 6.3 最后交付镜像。**2026-11-28 已恢复**：按 V2.1.2 发版口径原样取回，落 `artifacts/f4hwn.sstv.doppler.bin`（md5 `277e274787d47174c3dddeb9ee437f4d`）与 `artifacts/发布-V2.1.2/SimpleDoppler-2.1.2-firmware.bin`；7.0 线 `f4hwn.fusion.*` 同时保留，两条线并存 | **git 有**：`git show 31042f8^:"交付/f4hwn.sstv.doppler.bin" > f4hwn.sstv.doppler.bin`。按 6.3 源码重编**不可行**：`archive/firmware-6.3.0/` 是历史快照，`App/app/doppler.c:556` 引用缺失的 `gRxTimerCountdown_500ms`，`ui.h` 的 `DISPLAY_DOPPLER` 仅在 `ENABLE_FEAT_F4HWN_DOPPLER` 下编译，而 `SSTV` 只有 configure preset、没有 build preset，且其 `doppler.h` 已带 7.0 线内容（`DPH_FW_NAME "SimpleDoppler V3"`）——编出来的不是这份字节 |
 
 只有最后三个 bin 是 git 跟踪的（`git show --diff-filter=D --name-only 31042f8` 可复核这三条）；
 其余目录/文件当时未跟踪，只能靠重跑脚本或重新构建生成。

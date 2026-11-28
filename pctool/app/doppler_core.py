@@ -26,11 +26,19 @@ FLAT = 1 / 298.257223563
 OMEGA_E = 7.292115e-5       # rad/s
 MU = 398600.4418            # km^3/s^2
 
-DPH_BASE = 0x001BA000
-DPH_VERSION = 5
+# 两条固件线的表区起点（表区都是 64 KiB）。发布集里的固件是 6.3 线
+# （0x162000..0x172000，v6.3.0），7.0 线在 0x1BA000。工具连上电台后按真机
+# 应答自动选线，见 set_layout() / detect_layout()。
+DPH_BASE_63 = 0x00162000     # archive/firmware-6.3.0（v6.3.0）
+DPH_BASE_70 = 0x001BA000     # firmware/（v7.0.0）
+DPH_BASE = DPH_BASE_70
+DPH_VERSION = 6
+DPH_VERSION_MIN = 5        # 固件仍读 v5 旧表（doppler.h DPH_VERSION_MIN），本工具只写 v6
 DPH_HDR = 16
 DPH_ENTRY = 40
-DPH_PT = 6                 # 一个样点：int16 偏移 + u8 仰角 + u16 斜距 + int8 变化率
+DPH_PT = 8                 # 一个样点：int16 偏移 + u8 仰角 + u16 斜距 + int8 变化率
+                           #            + u16 方位角 deg（v6 起，固件按 hdr.version 分派）
+DPH_PT_V5 = 6              # v5 旧表的样点字节数：只用于读旧表，写入永远用 DPH_PT
 DPH_ENTRY_MAX = 255        # 表头 count 是 u8，256 会直接 struct.error
 DPH_SAMPLE_OFF = 0x1000        # 表头区留一整个扇区：样点从第二扇区起
 # 表长 = DPH_SAMPLE_OFF + DPH_PT × Σpts；条目区固定占满 0x1000，凑不满补 0
@@ -138,6 +146,99 @@ FLASH_VOICE_HEAD = (0x102000, DPH_BASE - 0x102000)
 FLASH_VOICE_TAIL = (DPH_BASE + DPH_REGION, 0x200000 - (DPH_BASE + DPH_REGION))
 TABLE_START = DPH_BASE
 TABLE_END = DPH_BASE + DPH_REGION
+
+# ------------------------------------------------------------------ layout
+# 同一份工具要能对两条固件线工作：擦/写地址由 TABLE_START 决定，guard() 的
+# 禁区表也跟着变。set_layout() 只重绑下面这些模块级名字，所有函数调用时重新
+# 取全局，所以不用改任何签名。
+_LAYOUTS = {
+    DPH_BASE_63: dict(
+        region=0x10000,
+        app_slots=(0x102000, 0x060000),        # 48 个 app 槽 0x102000..0x162000
+        app_reserve=(0x172000, 0x000000),      # 6.3 线没有 APP RESERVE 段
+        fw_assets=(0x000000, 0x000000),        # 6.3 线没有独立的 FW 资源段
+        sonic=(0x000000, 0x000000),
+        voice_tail_end=0x197000,               # 原厂 A-law 语音包止于 0x196510
+    ),
+    DPH_BASE_70: dict(
+        region=0x10000,
+        app_slots=(0x102000, 0x080000),        # 64 槽 0x102000..0x181FFF
+        app_reserve=(0x182000, 0x1BA000 - 0x182000),
+        fw_assets=(FW_ASSET_REGION_BASE, SONIC_RESERVE_BASE - FW_ASSET_REGION_BASE),
+        sonic=(SONIC_RESERVE_BASE, 0x200000 - SONIC_RESERVE_BASE),
+        voice_tail_end=0x200000,
+    ),
+}
+
+
+def set_layout(base):
+    """把表区与禁区表切到某条固件线。返回 base，方便链式调用。"""
+    global DPH_BASE, DPH_REGION, TABLE_START, TABLE_END
+    global FLASH_APP_SLOTS, FLASH_APP_RESERVE, FLASH_FW_ASSETS, FLASH_SONIC
+    global FLASH_VOICE_HEAD, FLASH_VOICE_TAIL
+    cfg = _LAYOUTS.get(base)
+    if cfg is None:
+        raise ValueError(tr("未知表区起点 0x{base:06X}（只认 0x{a:06X} / 0x{b:06X}）")
+                         .format(base=base, a=DPH_BASE_63, b=DPH_BASE_70))
+    DPH_BASE = base
+    DPH_REGION = cfg["region"]
+    FLASH_APP_SLOTS = cfg["app_slots"]
+    FLASH_APP_RESERVE = cfg["app_reserve"]
+    FLASH_FW_ASSETS = cfg["fw_assets"]
+    FLASH_SONIC = cfg["sonic"]
+    FLASH_VOICE_HEAD = (0x102000, DPH_BASE - 0x102000)
+    FLASH_VOICE_TAIL = (DPH_BASE + DPH_REGION,
+                        cfg["voice_tail_end"] - (DPH_BASE + DPH_REGION))
+    TABLE_START = DPH_BASE
+    TABLE_END = DPH_BASE + DPH_REGION
+    return base
+
+
+def detect_layout(link):
+    """按真机应答选表区：能读回表区首扇区的那条就是它。
+
+    6.3 固件对 0x1BA000 的 0x0764 回 Status=1（拒绝回包），7.0 固件对
+    0x162000 同样回绝 —— 所以"读 16 字节成功"就是最直接的判据。
+    """
+    errs = []
+    for base in (DPH_BASE_63, DPH_BASE_70):
+        try:
+            link.read(base, 16)
+        except Exception as e:      # 拒绝就是拒绝，换下一条
+            errs.append("0x{0:06X}: {1}".format(base, e))
+            continue
+        return set_layout(base)
+    raise RuntimeError(tr("两条固件线的表区都读不到（{errs}）：先确认电台刷的是"
+                          "带过境表的固件").format(errs="；".join(errs)))
+
+
+def relocate_table(table, base=None):
+    """把表里的绝对地址改到当前表区（建表时可能还在另一条固件线上）。
+
+    表头 data_off 与每条条目的 data_off 都是**绝对 flash 地址**
+    （DPH_BASE + DPH_SAMPLE_OFF + 相对偏移）。切了线不改这两个字段，
+    validate_table 会判 data_off 不符、写入前就中止；强行写进去，固件
+    按旧地址取样点，整张表的频偏全是垃圾。相对偏移从表头那个值里反推，
+    所以不需要知道建表时用的是哪条线。
+    """
+    base = DPH_BASE if base is None else base
+    n = len(table)
+    if n < DPH_HDR:
+        raise ValueError(tr("表只有 {n} 字节，连表头都不够").format(n=n))
+    out = bytearray(table)
+    old0 = struct.unpack_from("<I", out, 8)[0]
+    want = base + DPH_SAMPLE_OFF
+    if old0 == want:
+        return bytes(out)
+    struct.pack_into("<I", out, 8, want)
+    count = struct.unpack_from("<B", out, 5)[0]
+    for i in range(count):
+        pos = DPH_HDR + i * DPH_ENTRY + 20      # 16s name + I freq10 之后
+        if pos + 4 > n:
+            break
+        abs_off = struct.unpack_from("<I", out, pos)[0]
+        struct.pack_into("<I", out, pos, want + (abs_off - old0))
+    return bytes(out)
 
 TLE_URL = "https://celestrak.org/NORAD/elements/gp.php?CATNR={norad}&FORMAT=TLE"
 TLE_GROUP = "https://celestrak.org/NORAD/elements/gp.php?GROUP={group}&FORMAT=TLE"
@@ -465,7 +566,9 @@ class Pass:
         self.tca = None
         self.los = None
         self.max_el = 0.0
-        self.samples = []      # [(t_seconds_from_aos, offset_hz, elevation_deg)]
+        # [(t_s_from_aos, offset_hz, elev_deg, range_km, rate_0.1km_s, az_deg)]
+        # 前五项是老口径（5 元组夹具仍可用），第六项 az 从 v6 起落表
+        self.samples = []
         self.name = "SAT"
         self.aos_el = 0.0
         self.aos_az = 0.0
@@ -564,9 +667,12 @@ def _measure(satrec, gnd, aos, los, freq_hz, step):
         el, az, rng, rate = look(satrec, gnd, when)
         if el > best:
             best, best_i = el, i
+        # 6 元组：方位角从 v6 起要落表（固件 dph_sample_az 读 [6:8]），
+        # 以前这里把 look() 已经算出来的 az 直接丢了，表里那一格恒 0。
         p.samples.append((i * step, doppler_hz(freq_hz, rate),
                           max(0, min(90, int(round(el)))),
-                          int(round(rng)), max(-70, min(70, int(round(rate * 10))))))
+                          int(round(rng)), max(-70, min(70, int(round(rate * 10)))),
+                          int(round(az)) % 360))
 
     # peak: parabola through the two neighbours of the best sample
     if 0 < best_i < n - 1:
@@ -614,8 +720,13 @@ def validate_table(table):
 
     if magic != b"DPT1":
         errs.append(tr("表头标识是 {magic!r}，应为 b'DPT1'").format(magic=magic))
-    if ver != DPH_VERSION:
-        errs.append(tr("表格式版本 {ver}，本工具写的是 {want}").format(ver=ver, want=DPH_VERSION))
+    # 固件 DPH_VERSION_MIN=5：v5 表（6 B 样点）仍能跑，v6 表（8 B 样点，含方位角）
+    # 是当前口径。读旧表要按旧宽度算 body，否则样点越界检查会误报；
+    # 写入永远走 DPH_VERSION。
+    if not (DPH_VERSION_MIN <= ver <= DPH_VERSION):
+        errs.append(tr("表格式版本 {ver}，本工具支持 {lo}~{want}").format(
+            ver=ver, lo=DPH_VERSION_MIN, want=DPH_VERSION))
+    pt_size = DPH_PT if ver >= 6 else DPH_PT_V5
     if hdr_size != DPH_HDR:
         errs.append(tr("表头长度 {got}，应为 {want}").format(got=hdr_size, want=DPH_HDR))
     if not (1 <= count <= DPH_PASS_MAX):
@@ -665,7 +776,7 @@ def validate_table(table):
         if el > 90:
             errs.append(tr("{tag}：最高仰角 {el}° 不合理").format(tag=tag, el=el))
 
-        body = pts * 6  # int16 offset + u8 elev + u16 range + i8 rate
+        body = pts * pt_size  # v6: int16 offset + u8 elev + u16 range + i8 rate + u16 az
         if doff < TABLE_START + DPH_SAMPLE_OFF:
             errs.append(tr("{tag}：样点地址 0x{doff:06X} 落在表头/条目区").format(tag=tag, doff=doff))
         elif doff + body > TABLE_START + DPH_REGION:
@@ -716,13 +827,14 @@ def local_tz_hours():
 
 def build_table(passes, freq10, step_s, tz_hours=None, name="SAT",
                 up10=0, ctcss10=0):
-    """Binary table the firmware expects (version 5).
+    """Binary table the firmware expects (version 6).
 
     header  16 B   "DPT1" ver count hdr_size data_off reserved
     entry   40 B   name freq10 data_off up10 aos2 dur_s pts step_ms
                    ctcss10 flags max_el
-    samples at DPH_SAMPLE_OFF, 6 B each: int16 offset Hz + uint8 elevation
-    + uint16 slant range km + int8 range rate in 0.1 km/s
+    samples at DPH_SAMPLE_OFF, 8 B each (struct "<hBHbH"): int16 offset Hz
+    + uint8 elevation + uint16 slant range km + int8 range rate in 0.1 km/s
+    + uint16 azimuth deg (0..359, read only when hdr.version >= 6)
 
     freq10 / up10 are in 10 Hz units, not Hz: 437.55 MHz -> 43_755_000.
     up10 = 0 means the entry is receive only, and the firmware keeps the
@@ -805,15 +917,20 @@ def build_table(passes, freq10, step_s, tz_hours=None, name="SAT",
             int(round(p.max_el)),
         ))
 
-        for (_, off, el, rng, rate) in p.samples:
+        for s in p.samples:
+            # 兼容 5 元组夹具（verify/*.py 与早期调用方只给前五项）：
+            # 缺方位角就写 0，别为了一个可选字段把整张表判死。
+            _, off, el, rng, rate = s[:5]
+            az = s[5] if len(s) > 5 else 0
             off = int(round(off))
             if off < -32768 or off > 32767:
                 raise ValueError(tr(
                     "多普勒偏移 {off} Hz 超出 int16 范围（±32767）："
                     "这颗星的下行频率或采样范围不适合这张表").format(off=off))
-            blob += struct.pack("<hBHb", off, max(0, min(255, int(el))),
+            blob += struct.pack("<hBHbH", off, max(0, min(255, int(el))),
                                 max(0, min(65535, int(rng))),
-                                max(-128, min(127, int(rate))))
+                                max(-128, min(127, int(rate))),
+                                int(round(az)) % 360)
 
     hdr_date = (((base.year - 2000) & 0x7F) << 9) | ((base.month & 0x0F) << 5) | (base.day & 0x1F)
     # 版本号只能用常量：这里以前写死 5，改 DPH_VERSION 时两边不一致，

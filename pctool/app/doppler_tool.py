@@ -125,7 +125,7 @@ def msg_of(cmd, payload=b""):
 
 # 产品名与版本号（与安卓 App「简单多普勒」同一套叫法；BG0FPJ 是作者，不删）。
 APP_NAME = "简单多普勒"
-APP_VERSION = "2.1"
+APP_VERSION = "2.1.2"
 
 # 能读写多普勒过境表的最低固件 proto（0x076A 回包第一字节）。
 # 6 = 带第二套逻辑页 + 表族命令；比它老的固件没有 0x0760/0x0762/0x0764。
@@ -258,9 +258,10 @@ class Link:
                     rst = body[10]
                     raise RuntimeError(tr(
                         "电台拒读 0x{addr:06X}（Status={st}，回包 Size=0）："
-                        "这个地址不在电台认识的表区里。多半是电台固件还是旧版"
-                        "（表区 32 KiB，止于 0x16A000），先用 104,288 B / "
-                        "md5 b48ffb57 那个 f4hwn.sstv.doppler.bin 刷新固件再写表。"
+                        "这个地址不在电台认识的表区里。工具会自己试两条线"
+                        "（6.3 线 0x162000..0x172000、7.0 线 0x1BA000..0x1CA000），"
+                        "还在报这句说明这条线是探测时剩的最后一条 —— "
+                        "先确认电台刷的是带过境表的固件（0x076A 能握手）。"
                     ).format(addr=raddr, st=rst))
                 # 只在"比预期短"时算错：固件若多给字段（向前兼容）不该判失败。
                 raise RuntimeError(tr(
@@ -498,7 +499,7 @@ def table_stats(table):
     """表长 / 扇区 / 条目 / 样点 / 步长 / 数据偏移 —— 与 App 的 TableBuilder 同口径。
 
     这六个数只在写表时算一次，GUI 日志和命令行都从这里取，避免两处各算一遍
-    时口径漂移（表长是 16 + 40×条目 + 6×样点，扇区数是向上取整）。
+    时口径漂移（表长是 16 + 40×条目 + DPH_PT×样点，扇区数是向上取整）。
     """
     magic, ver, count, hdr_size, data_off, _res = struct.unpack_from(
         "<4sBBHII", table, 0)
@@ -581,6 +582,22 @@ def radio_write(port, table, allow_unlock=False, tick=None, notes=None,
                 "固件 proto={p} 太老（要 ≥{m}，带过境表读写），"
                 "先刷 v6.3.0 以上的多普勒固件；电台里的旧表没动"
             ).format(p=proto, m=MIN_PROTO))
+        # ── 0.1 选表区：6.3 线（0x162000..0x172000）还是 7.0 线（0x1BA000..0x1CA000）──
+        # 2.1.2 发布集里的固件是 6.3 线，而这份工具写死过 0x1BA000：读第一帧就被
+        # 回 Status=1，报"电台拒读 0x1BA000 三次都失败"。现在先向真机读 16 字节，
+        # 哪条线读得到就用哪条，禁区和擦除计划一并跟着切；两条都读不到才报错。
+        base = core.detect_layout(link)
+        # 表可能是按另一条线的表区建的（GUI 先建表、再连电台）：把表头与
+        # 每条条目里的绝对 data_off 改到刚选中的表区，否则 validate_table
+        # 会判不符、整表按旧地址取样点。
+        try:
+            table = core.relocate_table(table)
+        except Exception as e:
+            raise RuntimeError(tr("表地址重定位失败：{e}").format(e=e))
+        sectors = core.erase_plan(len(table))
+        log_line("LAYOUT", tr("表区 0x{lo:06X}..0x{hi:06X}（{k} KiB，{s} 扇区）").format(
+            lo=core.TABLE_START, hi=core.TABLE_END,
+            k=core.DPH_REGION // 1024, s=len(sectors)))
         # 固件标识只用来"说清是哪台机器"，不参与放行：老固件不认 0x0772
         # 是常态，不能因为读不到版本就拒绝写表。
         try:
@@ -594,15 +611,15 @@ def radio_write(port, table, allow_unlock=False, tick=None, notes=None,
             tb=len(table), s=len(sectors)))
         st = table_stats(table)
         # D2：与 App 同口径的六个数字，一次写入打一行。len 必须等于
-        # 16 + 40×entries + 6×pts，这是三端锁死的公式。
+        # 16 + 40×entries + DPH_PT×pts（v6 是 8 B/点），这是三端锁死的公式。
         log_line("TABLE", f"len={st['len']} sectors={st['sectors']} "
                           f"entries={st['count']} pts={st['pts']} "
                           f"step_ms={st['step_ms']} data_off=0x{st['data_off']:06X}")
-        # 表长 = 0x1000（表头+条目区，固定预留 4 KiB）+ 6 B × 总样点。
+        # 表长 = 0x1000（表头+条目区，固定预留 4 KiB）+ DPH_PT B × 总样点。
         # 条目区里 16 + 40×entries 只是"用到的"部分，其余补 0——所以
-        # 16 + 40×entries + 6×Σpts 只在 entries 占满 4 KiB（=102 条）时
+        # 16 + 40×entries + DPH_PT×Σpts 只在 entries 占满 4 KiB（=102 条）时
         # 才等于文件长度，这也是 App TableBuilder 的 total 口径。
-        log_line("FORMULA", f"len=0x{core.DPH_SAMPLE_OFF:X}+6×{st['pts']}={st['len']} "
+        log_line("FORMULA", f"len=0x{core.DPH_SAMPLE_OFF:X}+{core.DPH_PT}×{st['pts']}={st['len']} "
                             f"entry_area=16+40×{st['count']}={st['entry_area']} "
                             f"pad={core.DPH_SAMPLE_OFF - st['entry_area']}")
 

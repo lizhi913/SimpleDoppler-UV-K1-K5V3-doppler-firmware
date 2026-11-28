@@ -235,9 +235,9 @@ def main() -> int:
 
     # 样点：固件从裸字节手工取（DPH_PT_SIZE），PC 用 struct 格式串，App 逐字段写
     c_smp = cdef.get("DPH_PT_SIZE")
-    py_smp = struct.calcsize("<hBHb") if "<hBHb" in core else None
+    py_smp = struct.calcsize("<hBHbH") if '"<hBHbH"' in core else None
     kt_smp = ktdef.get("PT")
-    check("样点字节数", {"固件 DPH_PT_SIZE": c_smp, "PC '<hBHb'": py_smp, "App PT": kt_smp})
+    check("样点字节数", {"固件 DPH_PT_SIZE": c_smp, "PC '<hBHbH'": py_smp, "App PT": kt_smp})
 
     # ── 3. flash 地址与尺寸常量 ──
     pydef = {}
@@ -245,8 +245,16 @@ def main() -> int:
               "DPH_SAMPLE_OFF", "DPH_REGION", "DPH_PT_SIZE", "DPH_PASS_MAX",
               "DPH_STEP_MS_MIN", "DPH_DUR_S_MAX", "DPH_DAY_MAX"]:
         m = re.search(rf"^{n} = (\S+)", core, re.M)
-        if m:
-            pydef[n] = int(m.group(1).split("#")[0], 0)
+        if not m:
+            continue
+        tok = m.group(1).split("#")[0]
+        try:
+            pydef[n] = int(tok, 0)
+        except ValueError:
+            # 别名（DPH_BASE = DPH_BASE_70）：再按名字找一层，别拿 int() 崩整层
+            a = re.search(rf"^{tok} = (\S+)", core, re.M)
+            if a:
+                pydef[n] = int(a.group(1).split("#")[0], 0)
     check("表区起始地址", {"固件 DPH_BASE_ADDR": cdef.get("DPH_BASE_ADDR"),
                           "PC DPH_BASE": pydef.get("DPH_BASE"),
                           "App BASE": ktdef.get("BASE")})

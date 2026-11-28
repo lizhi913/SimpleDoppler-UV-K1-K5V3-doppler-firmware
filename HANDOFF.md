@@ -13,7 +13,7 @@
 全程不需要电脑，也不碰静噪和音频通路。
 
 - 表区 `0x1BA000..0x1CA000`（64 KiB），校准页 `0x1B9000`，样点区偏移 `0x1000`；串口协议 proto 7
-- 表格式：**固件读 v6（8 字节/样点，含方位角 AZ）**；PC/APP 仍写 v5（6 字节）——当前最大未修漂移，见待办
+- 表格式：**固件读 v6（8 字节/样点，含方位角 AZ）**；PC/APP 均已跟到 v6（8 字节，含方位角）——2026-11-28 收口
 - 播放：电台每 10 ms 一拍，把按表算出的频率字写进 BK4819（收/发两路）
 
 ## 组成
@@ -55,7 +55,7 @@ doppler/
   ../default-workspace/多普勒/                      6.3 时期工作区
   ../default-workspace/fw-v7/                       7.0 源码原位置（已复制为 firmware/）
   ../default-workspace/doppler-ng/                  安卓原位置（已复制为 app/）
-  ../default-workspace/_park/固件源码/uvk1-v6.3.0   6.3 源码，与 firmware 的 doppler.c 差 2,527 行待合并
+  ../default-workspace/_park/固件源码/uvk1-v6.3.0   6.3 源码，与 firmware 的 doppler.c 忽略空白仅差 52 行（2,527 是缩进假象）
 ```
 
 安卓必须在 ASCII 路径：Gradle test worker 在中文路径下整包 `ClassNotFoundException`。
@@ -244,7 +244,7 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 - 烧录实录：槽 2 曾缺资源包 → 全黑（字模只在资源包）；补 assetflash 后正常。**教训：成对烧**。
 - 版面由操作员自排：`pctool/scripts/layout_editor.html`（128x56、worst-case 告警、复制 JSON/C 数组）+ gen_layout.py。
 - 数据（2026-11-13）：`data/sat_freq.json` 110 颗；AO-123 下行 436.210；`amateur_allow.json` keep 227。
-- 6.3 时代的 17 条修复明细与行号已作废（v7 的 doppler.c 是重写的 1,248 行版本）。行为约定仍成立：
+- 6.3 时代的 17 条修复明细与行号已作废（v7 的 doppler.c 不是重写——缩进改过，忽略空白后与 6.3 只差 52 行（2026-11-28 实测 `git diff -w`））。行为约定仍成立：
   READY/预听页禁发射、侧键一/二不串发、▼ 前进 ▲ 后退、进度钳 `[0, total-1]`、预听与尾音页显示 TX 频率、越界样点钉 `pts-1`。
 
 ## 待办（技术挂账）
@@ -252,14 +252,15 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 - **v5→v6 协议漂移（最高优先）[读码]**：固件权威 `firmware/App/app/doppler.h`（`DPH_VERSION 6u`、`DPH_PT_SIZE 8u`、
   `DPH_BASE_ADDR 0x001BA000`）；PC `pctool/app/doppler_core.py:30/33/814` 仍是 5/6/`"<hBHb"`；APP
   `app/.../TableFormat.kt:33/54` 仍是 5/0x162000；`firmware/tests/sim/mktable.py:23` 是 `'<hBHb'`。
-  方向已定（升 v6），等经理批准后开工。当前 PC 写的表固件判 `BAD LAYOUT`。
+  **已解决 2026-11-28**：PC/APP/夹具全升 v6（`DPH_VERSION 6` / `DPH_PT 8` / `"<hBHbH"`），金样本 `table_v6.golden.bin` 5,368 B md5 `1e0aa9791605e39475e89db6fdd4d539`；层1 三端 PT 8/8/8 与 VERSION 6/6/6 一致，`b_accept.py` exit 0，sim `RESULT: OK`。
 - 排版器 defaultModel 与固件 `doppler_layout.h` 不同步（固件多 20 条 / 编辑器多 25 条），verify_layout 报 4 条漂移 [实测 v7 前旧树同样报，不是搬迁引入]。
-- 6.3 → 7.0 两棵 `doppler.c` 差 2,527 行待合并（`_park/固件源码/uvk1-v6.3.0`，只读）[实测 diff]。
-  当年没并：7.0 的 `doppler.c` 已重写成 1,248 行，块级 diff 无法自动合，要按行为约定重写。
+- 6.3 → 7.0 两棵 `doppler.c` 忽略空白仅差 52 行（2,527 是缩进假象）（`_park/固件源码/uvk1-v6.3.0`，只读）[实测 diff]。
+  当年没并：7.0 的 `doppler.c` 不是重写：已在新分支 `exp/paste-63-doppler` 回贴 6.3 版 + 补 `RADIO_ClampDbm`，待编译与真机验。
 - `firmware/tests/sim/negctl.sh:34` 仍写死 6.3 路径（`FW=` 只对 build.sh 生效）。
 - 双键同按（决定不修）；APK 1.5 写的表判 `BAD LAYOUT`；zip 内 bin 仍是 6.3 的 `29b0684e…`。
 - 手机交还后停在 AOS 偏移（`DOPPLER_SetExtControl` 末尾）；`DPH_TuneSafe` 只看 `gCurrentFunction`；
   `sub != 0` 时武装倒计时被挂起；侧键一长按可能重复回调；`DPH_Enter()` 不清 `ptt_down`。
+- **回贴实验（进行中，2026-11-28）**：分支 `exp/paste-63-doppler` 已把 6.3 版 `doppler.c` 覆盖进 7.0，并补 `RADIO_ClampDbm`（`radio.h:25` / `radio.c:50`）。预检：95 个标识符全解析、22 个外部 API 零签名漂移、`doppler.h` 30 个函数全实现。缺 arm 工具链未编译，下一步＝操作员 `cmake --fresh --preset Fusion && cmake --build --preset Fusion -j`，然后真机验开表/追踪/显示/退出恢复四项。
 - 仿真编不到：`app.c` 派发层只能静态守（`check_dispatch.py`）；`GENERIC_Key_PTT` 是桩，
   `RADIO_PrepareTX` 拒发闸门没走过；亚音只能语义观测。
 
