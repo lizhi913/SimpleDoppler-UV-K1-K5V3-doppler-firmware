@@ -1,0 +1,90 @@
+[
+  [
+    {
+      "text": "$S",
+      "font": "tiny",
+      "x": 3,
+      "y": 1,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "$*s",
+      "font": "tiny",
+      "x": 3,
+      "y": 46,
+      "align": "left"
+    },
+    {
+      "text": "$-",
+      "font": "tiny",
+      "x": 40,
+      "y": 46,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "73!",
+      "font": "big",
+      "x": 64,
+      "y": 20,
+      "align": "center"
+    }
+  ],
+  [
+    {
+      "text": "$@",
+      "font": "bold",
+      "x": 3,
+      "y": 20,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "$C",
+      "font": "big",
+      "x": 3,
+      "y": 8,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "$V",
+      "font": "bold",
+      "x": 3,
+      "y": 44,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "$#",
+      "font": "tiny",
+      "x": 3,
+      "y": 1,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "$Y",
+      "font": "bold",
+      "x": 3,
+      "y": 30,
+      "align": "left"
+    }
+  ],
+  [
+    {
+      "text": "$Y",
+      "font": "bold",
+      "x": 3,
+      "y": 30,
+      "align": "left"
+    }
+  ]
+]
