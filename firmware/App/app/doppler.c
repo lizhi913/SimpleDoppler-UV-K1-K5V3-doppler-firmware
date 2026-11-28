@@ -872,9 +872,15 @@ void DOPPLER_Tick10ms(void)
         gUpdateDisplay = true;
 
     if ((phase == DPH_PHASE_PRE && auto_armed) || phase == DPH_PHASE_READY) {
-        if (clock_set && !ext_ctrl && !cal_mode && !info_mode) {
+        if (clock_set && !ext_ctrl) {
             int32_t left = dph_aos_left_sec();
             if (left <= 0 && left >= -(int32_t)cur_entry.dur_s) {
+                /* Bug 3: an open sub page (clock entry / calibrate / info) used to hold
+                   the whole countdown suspended, so the pass never started. The countdown
+                   now keeps running and the sub page is closed when the pass really starts. */
+                cal_mode = false;
+                cal_digit_cnt = 0;
+                info_mode = false;
                 auto_armed = false;
                 phase = DPH_PHASE_RUN;
                 elapsed_ms = (-left) * 1000;
@@ -883,6 +889,10 @@ void DOPPLER_Tick10ms(void)
                 dph_set_squelch(true);
                 dph_tune_safe(dph_rx_freq_at(elapsed_ms));
                 gUpdateDisplay = true;
+            } else if (left < -(int32_t)cur_entry.dur_s) {
+                /* Bug 3: the AOS window is already gone (clock jumped, page was armed for
+                   an earlier pass). Drop the arm instead of staying armed forever. */
+                auto_armed = false;
             }
         }
     }
