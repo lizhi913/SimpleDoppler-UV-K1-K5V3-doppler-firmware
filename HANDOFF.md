@@ -18,47 +18,59 @@
 三端一套数据：**固件**（`firmware/`，F4HWN v7.0.0 Fusion 基座 + DOPPLER 页）、
 **PC 工具**（`pctool/`，算过境/写表/排版器）、**安卓 App**（`app/`，查星/看天图/写表/SSTV）。
 
-## 0.2 现在什么状态（2026-11-28，gate 快照 `shared/devloop/evidence/gate-2026-11-28_130853/summary.tsv`）
+## 0.2 现在什么状态（2026-11-28 19:45，gate 快照 `shared/devloop/evidence/gate-2026-11-28_194452/summary.tsv`）
 
 | 项 | 现值 | 证据 |
 |---|---|---|
-| 固件编译 | 通过，full bin **127,462 B**，rc=0 | `summary.tsv` 第 1 行；image 118,256 B / FLASH 117,368 B（97.13%）/ RAM 13,600 B（83.01%） |
-| 仿真 | **125 检查 / fail=0 / skip=1**，verdict=OK | `summary.tsv` 第 2 行 + `2-sim.log` |
-| 负控 | gate 第 3 步故意改坏，**被抓 6 条**（verdict=FAIL，期望值） | `summary.tsv` 第 3 行；全量 21 条另见 3.5 |
+| 固件编译 | 通过，full bin **127,698 B**（image 118,492 B），rc=0 | `summary.tsv` 第 1 行；FLASH 117,368 B（97.13%）/ RAM 13,600 B（83.01%） |
+| 仿真 | **133 检查 / fail=0 / skip=1** | `summary.tsv` 第 2 行 + `2-sim.log` |
+| 负控 | 故意改坏，**被抓 6 条**（verdict=FAIL，期望值） | `summary.tsv` 第 3 行 |
 | PC 校验 | **14 层 / OK=11 / 告警=2 / 跳过=1** | `summary.tsv` 第 4 行 |
 | App | **205 用例 / fail=0 / skip=4 / APK 18,625,050 B** | `summary.tsv` 第 5 行 |
 | 跳过审计 | 已知跳过 **6 条**，全部对上证据 | `summary.tsv` 第 6 行 |
 
-六步都 `rc=0`（闸门判「通过 + 已知跳过」）。第 4 步的两条告警是层3 布局（`DPH_VERSION_MIN=5` 与 6 不同、版面缺进度条项）
-与层5 数据；层9 显示层要真机，`--fast` 跳过。要清零只有两条路：上真机跑层9，或把两条告警消掉。
-详细的每步日志在 `shared/devloop/evidence/gate-2026-11-28_130853/`（1-firmware…6-skip-audit），
-安卓端历史验证记录在 `shared/devloop/README.md`——本文不再抄第二遍。
+六步都 `rc=0`。跑法固定一条：
 
-**别的状态位**：
-- `artifacts/` 是 11:50（`f520ead`）的一批：image 118,232 B md5 `d65f5617…`、assets 9,190 B md5 `2de687c3…`。比 HEAD 构建小 24 B。[已定] 不追这 24 B 的构成：这批属于**历史构建**，别拿去烧；发布候选一律按 5.3 第 9 步重新构建后取产物，以 `git log -1` 的 commit 认版本（本仓构建不可复现，md5 每次不同）。
-- 已提交：分支 `exp/paste-63-doppler`（6.3 版 `doppler.c` 回贴 + 6 条修复 + 仿真 + 闸门 + 文档），HEAD 用 `git log -1` 查；工作区可能只剩文档未提交改动。`uart.c` 未动，7.0 独有能力全在（见 7.3）。
+```bash
+export TMP="$(cygpath -w "$PWD/.tmp/logs")"; bash gate.sh
+```
+
+`TMP` **必须是 Windows 路径**。写成 `/c/...` 会被当成 `C:\c\Users\...`，javac 与 arm-gcc 立刻报目录不存在，步骤 1 与步骤 5 直接 rc=1（`.tmp/logs/tmp.us8y1vlUHv:9`）。
+
+**构建不可复现**：同一源码两次编译 md5 不同（编进 `__DATE__`/`__TIME__`），版本只认 `git log -1` 的 commit。实测本轮 bin md5 `6fd3c898...` 与文档记过的 `9e01e6d1...`、`3fd72a76...` 三个都不同。
+
+**两条 PC 告警没消**：层3 `DPH_VERSION_MIN=5` 与当前 6 的跨度兼容要人工确认、且版面里没有进度条项可对照；层5 有 3 条频点超出 UV-K5 接收范围 18-1300 MHz（40030 DTUSAT-2 下行 2401.835、43700 ES'HAIL 2 上行 2400.005 / 下行 10489.5）。`data/sat_freq.json` 是红线，不能改。
+
+**真机状态**（COM7 / 38400 / 8N1，`dev_slotinfo crc=true` 读，`0x0741` 抓屏）：
+
+| 槽 | 内容 | 大小 | crc32 | 说明 |
+|---|---|---|---|---|
+| 0 | v7.0.0 `Fusion` | 120,832 B | 4151588916 | 操作员自己写的主系统。本地没有对应产物，**crc 对不上本地 bin 不等于违规**——先问他 |
+| 1 | v6.3.0 `SSTV6.3` | 107,592 B | 3173604418 | = `artifacts/f4hwn.sstv.doppler.bin` |
+| 2 | v7.0.0 `f4hwn.fusion.im` | 118,492 B | 3325672429 | 本轮构建；资源区有效，payload 9,158 B |
+| 3 | 空 | - | - | 可烧 |
 
 ## 0.3 下一步（按顺序）
 
-1. **真机六项验证**（0.4 表）——这是发布前唯一硬缺口，其余都有机器证据。
-2. **push**：仍被 `archive/snapshot-2026-11-12/多普勒-快照.tar.gz`（**236,934,219 B**）挡住，超 GitHub 100 MB 硬限（历史编号 GH001，仓库内无该编号，只能当口头索引）。清库补丁在 `.tmp/patches/0001..0011`。
-3. **金样本 az 缺口**：`table_v6.golden.bin` 里 159/159 个样点的 az 仍是 `00`（生成于修复前）。关法见 7.4。
+1. **真机补验剩下的**：POST-LISTEN 到 DONE 两屏、进度条真涨、`$C` 倒计时 / `$K` 上电时长 / 侧键二 3 秒只换一档（0.4 表第 2、4、6 行）。
+2. **READY 子页按键与仿真脚本不一致**：真机 `KEY_DOWN` 只切 `1/2` 到 `2/2`，`KEY_MENU` 才进 RUN；`firmware/tests/sim/src/sim_main.c` 里「DOWN 就是翻屏」的假设要改，改前先跑反控证明会红。
+3. **第 4 类资源余量**（栈水位、最坏路径内存峰值、低电压写 flash）完全没动，FLASH 已 97.13%。
+4. **`write_assets.py` 接进闸门和 `shared/devloop/README.md`**；`shared/tools/flash_gate.sh` 文档提到但仓库里不存在。
+5. **push** 仍被 `archive/snapshot-2026-11-12/多普勒-快照.tar.gz`（**236,934,219 B**）挡住（GH001），补丁在 `.tmp/patches/0001..0011`。
+6. **金样本 az 缺口**（7.1 第一条）。真文件是 `app/app/src/test/resources/table_v6.golden.bin`（5,368 B），没有 `table_v6_az.golden.bin`。
 
-## 0.4 怎么验：六项真机验证（全部尚未在真机跑过）
+## 0.4 怎么验：六项真机验证
 
-工具：`dev_call screenshot` / `dev_call key`（固件命令 0x0741/0x0742，`firmware/App/app/uart.c:1153/1157`），烧录用第 5.4 节闸门。
+工具：`dev_call screenshot` / `dev_call key`（`0x0741`/`0x0742`，`firmware/App/app/uart.c:1153/1157`），烧录走 5.4 闸门。
 
 | # | 验什么 | 怎么验 | 期望 | 现状 |
 |---|---|---|---|---|
-| 1 | 开表 | 写表 → 进 DOPPLER 页 → `0x0772` 读固件标识 | 表名/条目数对得上；版本串含 `v7.0.0` | 未验 |
-| 2 | 追踪 | 写一趟 2 分钟内 AOS 的表，到点不碰机器 | 自动进跟踪页、频率随表走、松手立刻允许手动调频 | 逻辑被仿真覆盖（`2-sim.log` PASS），真机未验 |
-| 3 | 显示 | 看 DOPPLER 页整页 | 360×672 不缩放、不压字、贴底不悬空 | PC 侧「74 条/9 页漂移 0」，真机未验 |
-| 4 | 退出恢复 | 跟踪中 EXIT 退出，再按 PTT | 回原频/原亚音，PTT 不挂（修复⑤ `91479b1`） | 未验 |
-| 5 | 抓屏 | `dev_call screenshot` | 返回 903 B dump + PNG（7 页 ×128 B XOR） | `shared/devloop/evidence/screenshot.dump.bin` 是 903 B，但没写来源是真机还是仿真 [待确认] |
-| 6 | 按键注入 | `dev_call key KEY_SIDE2 hold_ms=1200`，连按两次 | 每次只触发一次（修复④b，`doppler.c:633` 边沿锁） | 仿真已验证，真机未验 |
-
-**软验（不用电台）**：`bash gate.sh` 一道门跑完 0.2 的六项；只想验一条链路就照第 3 节单跑。
-
+| 1 | 开表 | 写表后进 DOPPLER 页，`0x0772` 读固件标识 | 表名/条目数对得上；版本串含 `v7.0.0` | 真机 READY 页已看到表名 `ISS (ZARYA)`、`1/2` 子页 |
+| 2 | 追踪 | 写一趟 2 分钟内 AOS 的表，到点不碰机器 | 自动进 RUN、频率随表走、进度条随周期涨 | 真机已进 RUN（`RX 437.81006 / 648 / 2333 km / +10060 Hz / -6.9 km/s`），AOS 未到，条子 0%，**涨没涨未验** |
+| 3 | 显示 | 看 DOPPLER 页整页 | 不缩放、不压字、贴底不悬空 | **真机两帧已证**：READY + RUN 重排后坐标成立（`shared/devloop/evidence/real-device-session.md`） |
+| 4 | 退出恢复 | 跟踪中 EXIT 退出，再按 PTT | 回原频/原亚音，PTT 不挂（修复5 `91479b1`） | 未验 |
+| 5 | 抓屏 | `dev_call screenshot` | 903 B dump + PNG（7 页 x 128 B XOR） | **已验真机**：128x56、903 B |
+| 6 | 按键注入 | `dev_call key KEY_SIDE2 hold_ms=1200`，连按两次 | 每次只触发一次（修复4b，`doppler.c:633` 边沿锁） | `KEY_MENU`/`KEY_DOWN` 已在真机用过；侧键二长按连击未复验 |
 ---
 
 # 1 · 系统组成与数据流
@@ -312,6 +324,17 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 - 安卓布局写死在 **360×672** 设计空间（`LayoutDoc.kt:26/37`，`DESIGN_W=360`、`DESIGN_H=672`），由 `Render.kt` 等比映射；贴底节点 `anchor` 必须含 `b`。
 - 版式字体真实尺寸：tiny 4x6、small/bold 高 7 步进 6、big 13x16；align 1 居中、2 右对齐。
 
+### 6.1 这一轮新踩的坑（都实测过）
+
+- **串口帧**：`AB CD | len u16 LE | body XOR 混淆表 | crc16(body) XOR 混淆表 | DC BA`，CRC **只盖 body**（`firmware/App/app/uart.c:286-330` 发、`:944-1045` 收）。混淆表 `16 6C 14 E6 2E 91 0D 40 21 35 D5 40 13 03 E9 80`。不加混淆设备一个字节都不回：第一版 footer 用 `[00 00][id]`、第二版用 crc(header+body) 都超时。
+- **`dev_flash` 回包不合 schema**（`value.max`、`value.current_slot must be an integer`）会抛错，但写入其实生效——一律用 `dev_slotinfo(slot, crc=true)` 复核，别当失败重烧。
+- **合并包放不进槽**：`f4hwn.fusion.bin` 127,698 B > 槽容量 126,976 B（`MB_SLOT_STRIDE 0x20000` 减 `MB_SLOT_IMG_OFFSET 0x1000`，`firmware/App/driver/mb_flash.h:49-50`）。image 与资源区必须分开写。
+- **资源区命令只有 7.0 认**：`0x0750/0x0752/0x0754/0x0756` 在跑 6.3 主系统时不回，硬等会 `TimeoutError: no reply 0x0515`。
+- **`dump_fb` 只能 56 行**：`gFrameBuffer` 只有 7 个 band（`firmware/App/driver/st7565.h:25` `FRAME_LINES 7`），改成 64 行会越界读出乱码。
+- **进度条有固件夹取**：整条被夹到 x<=39 / y<=49（`gate-*/4-pcverify.log:66`），所以 bar 的 y 必须 <=47。
+- **`doppler_layout.h` 手改必红**：直接改 y 值会让 `verify_layout` 报「漂移 1」、PC 层 rc=1；只能改 `pctool/layouts/doppler_6_3.json` 再跑 `python pctool/scripts/gen_layout.py pctool/layouts/doppler_6_3.json 2026-11-28`（同时写 `.h` 与 `layout_editor.html` 的 defaultModel）。
+- **真机帧才算数**：`0x0741` 回 903 B、128x56；仿真 pgm 是另一条链路，别混着当证据贴。
+
 ---
 
 # 7 · 挂账、版本库、临时文件
@@ -322,6 +345,8 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 - **双键同按**（决定不修）；**APK 1.5 写的表判 `BAD LAYOUT`**；zip 内 bin 仍是 6.3 的 `29b0684e…`。
 - **仿真编不到的部分**：`app.c` 派发层只能静态守（`check_dispatch.py`）；`GENERIC_Key_PTT` 是桩，`RADIO_PrepareTX` 拒发闸门没走过；亚音只能语义观测。
 - **编译环境**：本机 PIO 包里有 Arm GNU 14.2.1，`build_fw.bat` 双击就编（PIO → `%LOCALAPPDATA%\arm-gcc` → PATH）；PC 侧另装了 WinLibs GCC 16.2.0（`winget`），`check_env.bat` 逐项体检。**沙箱不是不能编**，早前失败是 PATH 没有 + `%TEMP%` 写不进。
+- **这一轮新增挂账**：① READY 子页按键与仿真脚本不一致（要改脚本 + 反控）；② `shared/tools/flash_gate.sh` 文档提到但不存在；③ `write_assets.py` 未接闸门、未写进 `shared/devloop/README.md`；④ 第 4 类资源余量（栈水位/内存峰值/低电压写 flash）没动，FLASH 97.13%；⑤ 金样本文件名纠错：真文件 `app/app/src/test/resources/table_v6.golden.bin`（5,368 B，159 个样点 az 全 0），`table_v6_az.golden.bin` 从未存在。
+- **真机未验清单**（`shared/devloop/evidence/real-device-session.md`）：POST-LISTEN 到 DONE 两屏、进度条真涨、`$C` 倒计时、`$K` 上电时长、侧键二 3 秒只换一档、EXIT 后 PTT 不挂。
 
 ## 7.2 已修 / 已核实（别再当待办）
 
@@ -332,6 +357,11 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 - 早期 5 项：手机交还停 AOS / `DPH_TuneSafe` 只看 `gCurrentFunction` / `sub != 0` 武装被挂起 / 侧键一长按重复回调 / `DPH_Enter()` 不清 `ptt_down`——均在 `exp/paste-63-doppler` 修（`7101b2b` / `3b4a16e`+`d65903c` / `8d42f76` / `18375a7`+`75a6dd0` / `91479b1`）。
 - 回贴实验已编译通过（2026-11-28）：6.3 版 `doppler.c` 覆盖进 7.0 + 补 `RADIO_ClampDbm`（`radio.h:33`/`radio.c:51`），EXIT=0；只剩真机验。
 
+- 坏表守卫（`b85fe9b`）：`doppler.h:54` `DPH_PTS_MAX=7680`；`doppler.c:191-207` `dph_entry_valid()` 校验 pts 区间/freq10/data_off 是否落在 `[DPH_BASE_ADDR+DPH_SAMPLE_OFF, DPH_REGION_END)`/样点跨度；`dph_load_entry()` 改返回 bool，三处调用点都判；仿真 s13 三坏表 8 断言，`negctl.sh` ctrl 22 反控，`verify_table_fit.py` 4b 段 15 条变异全被拒。
+- 版面复原 + RUN 重排（`01162bc`）：从 `pctool/layouts/doppler_6_3.json` 生成 79 项/9 页，RUN 页 RX 频点 y=8（原 4）、TX 行 16、BW 23、dB 24、EL 29、距离 35、km/s 41、进度条与 `$P%` 47；重跑生成器后 `.h` 与 `layout_editor.html` 的 sha256 与改前一致。
+- 仿真进度条（`01162bc`）：`firmware/tests/sim/src/sim_hw.c` 的 `UI_DrawLineBuffer`/`UI_DrawRectangleBuffer` 原来是空桩，现在是真 Bresenham 绘制。
+- `pctool/scripts/write_assets.py`（`2e7e571`）：串口直写 16 KiB 资源区（0x0514 握手、0x0752 擦、0x0754 每 128 B 写 payload 到 offset 32、写 32 B 包头、0x0756 校验），`--slot 0xFF` = 当前运行槽。
+- 交接件整合：`NEXT-AI-BRIEF.md` 与 `NEXT-AI-PROMPT.md` 删除，内容并入本文 0.2/0.3/6.1/7.1/7.6；`AGENTS.md` 第 5 节删掉三行汇报模板。
 ## 7.3 版本与能力边界
 
 - 7.0 独有能力不能丢（回贴只动 `doppler.c`/`radio.c`/`radio.h`，`uart.c` 未改）：多启动槽位 0x0720/0x0722/0x0724/0x0726（`uart.c:1163/1185/1209/1245`）、配置槽 0x0728（`:1267`）、自检 0x076A（`:1917`）、表命令 0x0760/0x0762/0x0764（`:1614/1639/1678`）、抓屏/按键注入（`:1153/1157`）。
@@ -356,10 +386,10 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 - 要留档的证据放 `shared/devloop/evidence/<日期>-<主题>/`。
 - TMP 不要用系统 `%TEMP%`；要用就 `export TEMP=$(cygpath -w $PWD/.tmp/logs)`。
 
-## 7.6 交接开场白（贴给下一个对话框）
+## 7.6 交接开场白（贴给下一个对话框，就这一句）
 
 ```text
-工作区 C:/Users/13766/Documents/deepseek-harness/doppler，先读 HANDOFF.md（唯一真源）。
-读完只做三件事：repomap 建框架 → 按我给的 文件:行号 定位 → 出变更集方案等我批。
-禁止扫仓库、禁止整文件读、禁止派子代理自由探索、禁止自作主张开工。
+读 C:/Users/13766/Documents/deepseek-harness/doppler/HANDOFF.md 全文，按第 0 节执行；工作区就是该目录，中文、说人话、不套汇报模板。
 ```
+
+这份文档是唯一交接件。`NEXT-AI-BRIEF.md`、`NEXT-AI-PROMPT.md` 已删除，别再去找。
