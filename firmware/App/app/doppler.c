@@ -473,6 +473,15 @@ void DOPPLER_Start(void)
     post_idle_10ms = 0;
     step_override_ms = 1000u;
     sql_open = false;
+    /* Bug 5: a carrier left over from the previous visit leaves ptt_down/so50_tx set,
+       so side1 only rewrites the sub-tone and the radio stays keyed. Drop it before
+       dph_save_radio() so the saved channel is the clean RX state. */
+    if (ptt_down || so50_tx) {
+        ptt_down = false;
+        so50_tx  = false;
+        side1_down = false;
+        GENERIC_Key_PTT(false);
+    }
     DOPPLER_LoadCal();
     dph_save_radio();
     if (gTxVfo)
