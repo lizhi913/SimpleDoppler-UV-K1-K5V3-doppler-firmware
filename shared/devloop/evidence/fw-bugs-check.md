@@ -1,124 +1,201 @@
 # doppler.c 五条已知行为 bug —— 待验清单
 
-分支 `exp/paste-63-doppler`，基线 `fc7d1e3`（我动手时 HEAD，非交接时写的 ce6daf5）。
-本次只改 **firmware/App/app/doppler.c** 一个文件，`doppler.h` 零改动。
+分支 `exp/paste-63-doppler`，基线 `fc7d1e3`（我动手时的 HEAD，不是交接写的 ce6daf5），当前 HEAD `75a6dd0`。
+**本轮只碰两个文件**：`firmware/App/app/doppler.c` 与本文件；`doppler.h` 零改动。
+（`git diff --name-only fc7d1e3..HEAD` 里的 `HANDOFF.md`、`build_fw.bat` 来自 `ad71777 chore(build)`，不是我改的。）
 
-| # | HANDOFF:263-264 原文 | 本树对应位置 | commit |
-|---|---|---|---|
-| 1 | 手机交还后停在 AOS 偏移（`DOPPLER_SetExtControl` 末尾） | `DOPPLER_SetExtControl(false)` + `DOPPLER_ExtPush` 就地改写 `cur_entry` | `7101b2b` |
-| 2 | `DPH_TuneSafe` 只看 `gCurrentFunction` | 本树没有 TuneSafe，相位切换一律直呼 `dph_set_freq` | `3b4a16e` |
-| 3 | `sub != 0` 时武装倒计时被挂起 | tick 武装闸门的 `!cal_mode && !info_mode` | `4f68f0e` |
-| 4 | 侧键一长按可能重复回调 | `DOPPLER_KeySide1` 无沿状态 | `18375a7` |
-| 5 | `DPH_Enter()` 不清 `ptt_down` | 本树的 Enter = `DOPPLER_Start()` | `91479b1` |
+| # | HANDOFF:261-262 原文 | 本树对应位置 | commit | 状态 |
+|---|---|---|---|---|
+| 1 | 手机交还后停在 AOS 偏移 | `DOPPLER_SetExtControl(false)` + `DOPPLER_ExtPush` 就地改写 `cur_entry` | `7101b2b` | 已改，待真机 |
+| 2 | `DPH_TuneSafe` 只看 `gCurrentFunction` | 本树没有 TuneSafe，调频点一律裸 `dph_set_freq` | `3b4a16e` + `d65903c` | 已改（全站覆盖），待真机 |
+| 3 | `sub != 0` 时武装倒计时被挂起 | tick 武装闸门 L874-888 的 `!cal_mode && !info_mode` | `4f68f0e` → 已 `revert`(`fea7823`) | **未修，等 lead 判定口径** |
+| 4 | 侧键一长按重复回调 | `DOPPLER_KeySide1` 无沿状态 | `18375a7` + `75a6dd0` | 已改，待真机 |
+| 5 | `DPH_Enter()` 不清 `ptt_down` | 本树的 Enter = `DOPPLER_Start()` | `91479b1` | 已改，待真机 |
 
-## 沙箱内已做的自证（不是编译验证）
+## 0. 沙箱内已做的自证（不是编译验证）
 
-- `git diff --name-only fc7d1e3..HEAD` → 只有 `firmware/App/app/doppler.c`；`doppler.h` 改动 0。
-- 花括号平衡 197/197；顶层定义与基线逐条 diff，**只多出 `static void dph_tune_safe(uint32_t)`**（static，不外泄符号）；新增变量 `static bool side1_down`。
-- 逐个确认用到的外部标识符都已在本文件之前可见：`gCurrentFunction`/`FUNCTION_TRANSMIT`（`firmware/App/functions.h:26,37`，本文件 L19 已 include）、`GENERIC_Key_PTT`（`app/generic.h`）、`cal_digit_cnt`、`cal_mode`、`info_mode`、`dph_load_entry`、`dph_tune_safe`（定义在 L129，首次使用 L665 之后）。
-- **没有编译**：沙箱禁 arm 工具链，本机也找不到 `gcc/clang/cc`。下面的行为全部待操作员 `cmake --fresh --preset Fusion && cmake --build --preset Fusion -j` 后真机确认。
+- 花括号平衡 **196/196**；`doppler.h` 改动 0 行。
+- 新增符号只有两个，**都是 static**，不外泄：`firmware/App/app/doppler.c:129 static void dph_tune_safe(uint32_t freq10)`、`firmware/App/app/doppler.c:53 static bool side1_down`。`doppler.h` 的 29 个声明逐个都有定义（含 `DOPPLER_Start/KeySide1/KeySide2/SetExtControl/ExtPush/ExtSetTone/SetClock/...`）。
+- 用到的外部标识符此前已可见：`gCurrentFunction`/`FUNCTION_TRANSMIT`（`firmware/App/functions.h:26`、`:37`，本文件 L19 已 include `functions.h`）、`GENERIC_Key_PTT`（`app/generic.h`）、`PY25Q16_ReadBuffer`/`BK4819_*` 沿用原文件既有调用。
+- **一行都没编译**：沙箱禁 arm 工具链，本机也没有 `gcc/clang/cc`。下面所有行为都要编出来真机确认。
 
-频率单位约定（写脚本时别弄错）：`ExtPush` 的 rx10/tx10 是 **10 Hz 单位**，435.500 MHz = `43550000`；合法窗 `1800000..130000000`。
+频率单位：`ExtPush` 的 rx10/tx10 是 **10 Hz 单位**，435.500 MHz = `43550000`，合法窗 `1800000..130000000`。
 
 ---
 
-## 1. 手机交还后的频点（commit `7101b2b`）
+## 1. 手机交还后的频点（`7101b2b`）
 
-**症状**：手机外部控制（proto 7）释放后回到 READY，屏幕是表项标称频率，实际接收机停在最后一颗样点的频点上（`DOPPLER_ExtPush` 把 rx10 直接写进了 `cur_entry.freq10`）。
-**根因**：`DOPPLER_ExtPush` L987/L992 就地写 `cur_entry.freq10/up10`；`DOPPLER_SetExtControl(false)` 只翻 `phase`，不重装表项、不清 `elapsed_ms/last_freq`、不重调频点。
-**改法**：交还分支里 `active && hdr_valid` 时 `dph_load_entry(cur_idx)` 从 flash 重装（按键选的 `cur_idx` 保留）、清 `elapsed_ms/step_ms_acc/post_idle_10ms/last_freq`、`dph_set_freq(cur_entry.freq10)`。
+**症状**：手机外部控制（proto 7）放手回到 READY，屏幕写的是表项标称频率，实际接收机停在最后一颗样点上（收不到星，听感是空载频/底噪位置错）。
+**根因**：`DOPPLER_ExtPush` 就地改写表项（`doppler.c:977` `cur_entry.freq10 = rx10;`、`:982` `cur_entry.up10 = tx10;`），而 `DOPPLER_SetExtControl(false)` 只把 `phase` 翻回 READY，既不重装表项也不清时间轴，于是「屏幕=标称、芯片=AOS 尾点」。
+**改法**：交还分支 `active && hdr_valid` 时 `dph_load_entry(cur_idx)` 从 flash 重装（操作员用 ▲▼ 选的 `cur_idx` 不动）、清 `elapsed_ms/step_ms_acc/post_idle_10ms/last_freq`、按表项重调接收频点、`gUpdateDisplay`。
+
+**重装值与手机改写前是否逐 Hz 相等**（lead 要的证据）：`dph_load_entry` 就是整结构体原样回读 ——
+`doppler.c:188` `uint32_t addr = DPH_BASE_ADDR + DPH_HDR_SIZE + (uint32_t)idx * DPH_ENTRY_SIZE;`
+`doppler.c:189` `PY25Q16_ReadBuffer(addr, &cur_entry, sizeof(cur_entry));`
+`doppler.c:194` `cur_tone10 = cur_entry.ctcss10;`（唯一一处派生赋值）
+写侧 `doppler.c:974-982` 的 rx10/tx10 由 `p[0..7]` 小端拼出、无任何换算；`DPH_TableWrite`/`DPH_TableRead` 按字节搬运。**结论：逐 10 Hz 相等**（10 Hz 是本固件最细粒度，不存在亚 10 Hz 误差）。也就是说手机没改过的表项，重装回来的就是操作员烧进去的那对频点。
 
 **真机复现**
-1. 进多普勒页，选一颗表项记下标称下行频率 F0（抓屏 `dev_call{cmd:"screenshot"}` 或用 `0x0741` dump）。
-2. 手机发 `ExtControl(true)` → `ExtPush(rx10=43550000, tx10=145900000)` → 再发 `ExtControl(false)`（或干脆停心跳 30 s 让它超时自动交还）。
+1. 进多普勒页，记下标称下行 F0（抓屏 `dev_call{cmd:"screenshot"}` 或 `0x0741` dump）。
+2. 手机发 `ExtControl(true)` → `ExtPush(rx10=43550000, tx10=145900000)` → `ExtControl(false)`（或干脆停心跳 30 s 让看门狗自动交还）。
 3. 看 READY 页实际接收频率。
 
-**改后应见**：接收机回到 F0（不是 435.500），`elapsed_ms` 归零（进度条从头、`DPH_PhaseGet` 回 READY），`ExtState() & 0x01 == 0`；再按 ▲▼ 换星频率正常跟随。
-**失败回退点**：`git revert 7101b2b`。若只是"频点回了、进度条不对"，看 `elapsed_ms/step_ms_acc` 是否被后续 tick 重写（READY 不跑 RUN 分支，正常不会）。
-**副作用提醒**：`dph_load_entry` 会把 `cur_tone10` 重设为表项 `ctcss10`——见"需操作员确认"第 3 条。
+**改后应见**：接收机回到 F0（不是 435.500），进度条从头（`elapsed_ms` 归零），`DPH_PhaseGet()` 回 READY，`ExtState() & 0x01 == 0`；随后 ▲▼ 换星频率正常跟随。
+**失败回退点**：`git revert 7101b2b`。若「频点回来了但进度条不对」，查 `elapsed_ms/step_ms_acc` 是否被别的分支重写（READY 不跑 RUN 段，正常不会）。
 
 ---
 
-## 2. 发射中不写 PLL（commit `3b4a16e`）
+## 2. 发射中不写 PLL（`3b4a16e` + `d65903c`）
 
-**症状**：按住 PTT（含侧键一 SO-50、DTMF 窗口）跨相位——进预听、开跑、步进、进尾音、回就绪、待机页按 ▲▼ 换星——载波跟着被挪走。
-**根因**：本树这些调频点全是光杆 `dph_set_freq`；7.0 的 `DPH_TuneSafe` 只看 `gCurrentFunction == FUNCTION_TRANSMIT`，而松手前/DTMF/侧键 SO-50 时机里该变量可能还没翻。
-**改法**：新增 `static void dph_tune_safe(uint32_t)`，判据 `ptt_down || so50_tx || gCurrentFunction == FUNCTION_TRANSMIT` → 跳过 PLL；替换 9 处相位切换调频（`List` 见 diff）。发射/松手分支的 `dph_set_freq` 保留（松手必须真调）。
+**症状**：按着 PTT（或按住侧键一 SO-50、或处在 DTMF 尾音里）跨相位 —— 进预听、AOS 开跑、步进、进尾音、回就绪、待机页换星、手机推频点、手机交还 —— 载波跟着被挪走，对面听到的是跳频。
+**根因**：这些调频点原来全是裸 `dph_set_freq`。7.0 的 `DPH_TuneSafe` 判据只有 `gCurrentFunction == FUNCTION_TRANSMIT`（`firmware/tests/sim/out/neg/doppler.c:1989-2016` 有原始实现与注释），而松手之前、DTMF 窗口、侧键 SO-50 这些时机它还没翻成 TRANSMIT，于是照样写 REG_38/39。收发共用同一组频合寄存器 —— 发射中写它等于当场改载波。
+**改法**：`doppler.c:129-134` 新增
+```c
+static void dph_tune_safe(uint32_t freq10)
+{
+    if (ptt_down || so50_tx || gCurrentFunction == FUNCTION_TRANSMIT)
+        return;
+    dph_set_freq(freq10);
+}
+```
+判据是「**本页自己认为在发**（`ptt_down`/`so50_tx`）**或全局认为在发**」，任一成立就只改数字不碰 PLL。
+
+**全站覆盖清单**（`grep -n 'dph_tune_safe(\|dph_set_freq(' firmware/App/app/doppler.c` 可复现）：
+- 走 `dph_tune_safe` 的 11 处：`:503` 进页、`:673` 长按 M 进预听、`:679`、`:751` 回就绪、`:815`、`:833`、`:884` AOS 开跑、`:899` RUN→POST、`:903` RUN 步进、`:913` 尾音超时回 READY、`:945` 手机交还、`:989` 手机 ExtPush。
+- 仍然是裸 `dph_set_freq` 的 4 处，**都有理由**：`:115` 是定义本身、`:133` 在 `dph_tune_safe` 内部、`:576` 是本页发起射（必须真写 TX 频点）、`:589` `:603` 是松手分支（松手后必须真把芯片拉回来 —— 这正是跳过时不留下错频的保证）。
+- 上一版漏的是「进页」「ExtPush」「交还」三处，`d65903c` 已补齐；进页与交还先 `last_freq = 0`，万一该次被跳过，下一次调频因为缓存已归零必定真写 PLL。
 
 **真机复现**
-1. READY 页按住 PTT（或按住侧键一）不放，同时按 ▼▲ 换星；听/测发射频率是否随新星变化。
-2. RUN 中按住 PTT，等到 LOS 自动进 POST（尾音），听发射频率是否被拉到下行。
+1. READY 页按住 PTT（或按住侧键一）不放，同时按 ▲▼ 换星。
+2. RUN 中按住 PTT，等到 LOS 自动进 POST。
+3. 在别的屏幕按住 PTT，然后按进多普勒页那一拍。
+4. 按住 PTT 时让手机 `ExtPush` 一个新 rx10；再按住 PTT 等手机心跳 30 s 超时自动交还。
 
-**改后应见**：按住期间发射频率保持不变；一松手立刻落到该相位的接收频点（READY→标称、PRE→样点 0、POST→最后样点）。第二条要盯 `phase` 变 POST 后**没有**换频、松手后才换。
-**失败回退点**：`git revert 3b4a16e`。若"松手后频点错"，问题在松手分支（`phase` 与 `dph_rx_freq_at` 的对齐），不在 TuneSafe；先看 `phase == READY` 时是否落到 `cur_entry.freq10`。
+**改后应见**：上述四种情况**发射频率一律不动**；松手瞬间落到该相位的接收频点（READY→表项标称、PRE→样点 0、POST→最后样点）。
+**失败回退点**：`git revert d65903c` 只收回三处补齐（保留相位切换那 9 处）；`git revert 3b4a16e` 全撤。若「松手后频点错」，问题在松手分支（`phase` 与 `dph_rx_freq_at` 的对齐）或 `last_freq = 0` 的时点，不在 TuneSafe。
 
 ---
 
-## 3. 子页里武装倒计时被挂起（commit `4f68f0e`）
+## 3. 子页里武装倒计时挂起 —— **已回滚，等 lead 定口径**
 
-**症状**：长按 M 武装后进子页（KEY_9 校准 / KEY_0 INFO），AOS 到点不开跑；过站后 `auto_armed` 永久挂真（ExtState bit3 一直是 1）。
-**根因**：tick 武装闸门是 `clock_set && !ext_ctrl && !cal_mode && !info_mode`，子页把整段倒计时跳过；且闸门只在 `left <= 0 && left >= -dur` 窗口内动手，窗口滑过去后 `auto_armed` 没有落地点。
-**改法**：闸门去掉 `!cal_mode && !info_mode`；开跑那一刻关子页（`cal_mode=false; cal_digit_cnt=0; info_mode=false;`）；补 `left < -dur` 时 `auto_armed = false`。
+`4f68f0e` 已被 `fea7823` revert（auto-merge 干净，-11/+1），当前 `doppler.c` 这一块是**原样**：
+
+```
+874|    if ((phase == DPH_PHASE_PRE && auto_armed) || phase == DPH_PHASE_READY) {
+875|        if (clock_set && !ext_ctrl && !cal_mode && !info_mode) {
+876|            int32_t left = dph_aos_left_sec();
+877|            if (left <= 0 && left >= -(int32_t)cur_entry.dur_s) {
+878|                auto_armed = false;
+879|                phase = DPH_PHASE_RUN;
+880|                elapsed_ms = (-left) * 1000;
+881|                post_idle_10ms = 0;
+882|                last_freq = 0;
+883|                dph_set_squelch(true);
+884|                dph_tune_safe(dph_rx_freq_at(elapsed_ms));
+885|                gUpdateDisplay = true;
+886|            }
+887|        }
+888|    }
+```
+（`884` 那行的 `dph_tune_safe` 是第 2 条的改动，不属于本条。）
+
+### 表达式里每个变量的真实含义
+
+| 变量 | 声明 | 真实含义 | 与亚音/编码有关？ |
+|---|---|---|---|
+| `phase` | `doppler.h:64-71` 枚举 `DPH_Phase_t`：OFF=0/READY=1/RUN=2/DONE=3/EMPTY=4/EXT=5/PRE=6/POST=7 | 页面相位（待机/跟踪/结束/空表/手机接管/预听/尾音） | 否 |
+| `auto_armed` | `doppler.c:73` | 长按 M 置真（`:810`），表示「等 AOS 自动开跑」 | 否 |
+| `clock_set` | `doppler.c:74` | 时间源是否已对时（`DOPPLER_SetClock` 置真） | 否 |
+| `ext_ctrl` | `doppler.c:30` | 手机外部控制是否接管 | 否 |
+| `cal_mode` | `doppler.c:67` | 14 位数字输入子页；输满 14 位会调 `DOPPLER_SetClock`（`:713`），即**对时/校准页** | 否 |
+| `info_mode` | `doppler.c:76` | KEY_0 开的 INFO 子页 | 否 |
+| `cur_entry.dur_s` | `doppler.h:80` `uint16_t dur_s` | 表项过境时长（秒）；窗口下沿用它算 | 否 |
+| `elapsed_ms` / `post_idle_10ms` / `last_freq` | `doppler.c:40/77/42` | 时间轴、尾音计时、PLL 去重缓存 | 否 |
+
+**结论：`sub` 与亚音/编码无关，它是「子页选择器」。** 本树 `firmware/App/app/doppler.c` 里**已经没有 `sub` 符号**（`grep '\bsub\b'` 只命中我写的注释）；整个 `firmware/App` 里也**没有 `gSubInput/SubInput`**。亚音状态在这份代码里叫 `cur_tone10`（`doppler.c:75`）、`ext_tone10`（`:54`），写芯片走 `BK4819_SetCTCSSFrequency`/`BK4819_ExitSubAu`，VFO 侧走 `gTxVfo->freq_config_TX.CodeType/Code`。
+
+**`sub` 存在过的原始证据**（都在只读归档/参考里）：
+- `archive/firmware-6.3.0/App/_bak_20261031/doppler.c:184` `static uint8_t sub; /* 0 tracking, 1 clock, 2 calibrate, 3 info */`；同文件 `:2419` 武装闸门 `if (sub == 0u && phase == DPH_READY && auto_armed && !ext_ctrl)`。
+- `firmware/tests/sim/out/neg/doppler.c:295` 同一行声明；`:3169` `if (sub == 0u && (phase == DPH_READY || phase == DPH_PRE)`；`:3158` 背光条件的 `|| sub != 0u`；`:3783` `if (sub == 3u)`（INFO 子页）。
+- `archive/firmware-7.0.0-base` **没有 doppler.c**（那是 7.0 上游基线，不含本特性）；`find archive -name doppler.c` 只命中 6.3 那两个。
+
+**本树等价映射**：6.3 的 `sub` 四态在本树塌缩成两个 bool —— `sub != 0` ⇔ `cal_mode`（`sub==1` 时钟页与 `sub==2` 校准页合体，KEY_9）`|| info_mode`（`sub==3`，KEY_0）。`sub==1` 的独立时钟页在本树已不存在（对时改由手机 `DOPPLER_SetClock` 或 14 位输入驱动）。
+
+**待 lead 判定的两个口径**：
+(a) 若 HANDOFF 的 `sub != 0` 指的就是这些子页 —— 那「挂起」是 6.3/7.0 的**原设计**（`archive/.../_bak_20261031/doppler.c:2419` 与 `sim/out/neg/doppler.c:3169` 都带 `sub == 0u`），要么不改、要么按「到点必须开跑」的口径改，我按后者写了 `4f68f0e` 并已撤。
+(b) 若是别的意思（比如把「亚音不为 0」误写成 `sub`），那是另一条完全不同路径（`ExtSetTone`/`dph_handle_tx` 的 `cur_tone10`），要重开一条，**我没有动**。
+
+**顺带记下的 7.0 副作用**（供判定参考，不改）：`:871` 的刷屏守卫也带 `!cal_mode && !info_mode`，子页里屏幕不刷；`left < -dur_s` 之后窗口永久闭合，`auto_armed` 会一直挂着（这是「永久武装」的来源，不是子页的锅）。
+
+---
+
+## 4. 侧键一长按重复回调（`18375a7` + `75a6dd0`）
+
+**症状**：侧键一按住不放时 `dph_handle_tx` 被反复调用（重复写亚音、重复 `GENERIC_Key_PTT(true)`），松手偶发载波不收；还有一种：READY 页按一下（按设计拒发、双响），按住不放退页再进，之后按侧键一不起载波，要按第二次。
+**根因**：`DOPPLER_KeySide1` 直接透传 `bKeyPressed`（无沿状态）；`app.c:2693-2699` 只挡了自动重复（`if (bKeyPressed && bKeyHeld) goto Skip;`），挡不住「同一逻辑按下被重放」。第二个症状是沿锁自己带来的：锁清空被写在 `if (ptt_down || so50_tx)` 里面，而 READY 页的按下被 `dph_tx_allowed()` 拒掉、两个标志都是假，锁就跟着页面留下来了。
+**改法**：文件级 `static bool side1_down`（`doppler.c:53`），`DOPPLER_KeySide1` 只认边沿：
+```c
+if (bKeyPressed == side1_down) return;
+side1_down = bKeyPressed;
+dph_handle_tx(bKeyPressed, true);
+```
+清锁点两处：退页分支 `doppler.c:760`、进页 `DOPPLER_Start` `doppler.c:488`（**无条件清**，`75a6dd0`）。
+
+**「长按侧键一进页会不会按下即被清→松手再触发一次」——不会双触发**：
+- 按下那一拍本页还没建起来：`app.c:2693` 的派发条件是 `(gScreenToDisplay == DISPLAY_DOPPLER || DOPPLER_Side1Held()) && Key == KEY_SIDE1 && !gWasFKeyPressed`，那时屏幕不是多普勒页、`DOPPLER_Side1Held()`（`doppler.c:647-650`，返回 `so50_tx`）也是假，**这次按下根本不进本页**。
+- 进页清锁后抬起事件到达：`bKeyPressed == false == side1_down` → 守卫直接 `return`，不会凭空补一次 `dph_handle_tx(false)`。
+- 真正会「按住跨页」的情形（PRE/RUN 上起发、`so50_tx` 真 → 按住按 EXIT）：`doppler.c:755-760` 先清两个标志并 `GENERIC_Key_PTT(false)`，再清锁；之后抬起被守卫吞掉，不会二次收尾。
+- **不变式**：**锁被清空永远与「真的放手」成对出现**（控制流上清锁的出口必然在同一段里先 `GENERIC_Key_PTT(false)`）。上一版唯一的破口就是 READY 页被拒发的按下，`75a6dd0` 把进页改成无条件清即补上。
 
 **真机复现**
-1. 选一颗 AOS 在 2~3 分钟后的表项，`DOPPLER_SetClock` 已对时。
-2. 长按 M 武装（ExtState bit3 = 1），立刻按 KEY_9 进校准页并开始输数字。
-3. 等过 AOS 时刻，再看 `ExtState()` 与屏幕。
+1. PRE 或 RUN 页按住侧键一 3 s 不放，再松手。
+2. READY 页按一下侧键一（听到双响），按住不放按 EXIT 退页，松手，重进页面按一下。
 
-**改后应见**：到点自动进 RUN（`ExtState & 0x02`），校准页被关掉、屏幕回跟踪页；武装位 bit3 落地。另测：把表项 AOS 设在过去超过 `dur_s` 再长按 M，`auto_armed` 必须在 1 拍内落回 0，不再永久武装。
-**失败回退点**：`git revert 4f68f0e`。若"到点了但进 RUN 后频点不动"，是第 2 条 TuneSafe 在发射中跳过了 PLL，松手即恢复——不是这条的锅。
-
----
-
-## 4. 侧键一长按重复回调（commit `18375a7`）
-
-**症状**：侧键一按住不放时 `dph_handle_tx` 被反复调用（重复写亚音、重复 `GENERIC_Key_PTT(true)`），松手后偶发载波不收；页外抬起后重进页按一下无反应。
-**根因**：`DOPPLER_KeySide1` 直接透传 `bKeyPressed`，无沿状态；`app.c:2693` 只挡了第一次自动重复（`bKeyPressed && bKeyHeld → goto Skip`）。
-**改法**：文件级 `static bool side1_down` 边沿锁，只在 0→1/1→0 调 `dph_handle_tx`；KEY_EXIT 退页与 `DOPPLER_Start` 进页各清一次。
-
-**真机复现**
-1. RUN（或 PRE）页按住侧键一 3 s 不放，再松手。
-2. 按住侧键一的同时按 EXIT 退页，重进页面再按一下。
-
-**改后应见**：按住 3 s 只有一次起发、松手一次收尾（电流表/监视机看不到抖动）；重进页第一下就能起发（不会因为锁残留而哑掉）。
-**失败回退点**：`git revert 18375a7`。若"按一下没反应"，检查是不是进页路径没走到 `DOPPLER_Start`（例如手机 `ExtPageSet(true)` 抢先建页），那就要在 `ExtPageSet` 里也清锁。
+**改后应见**：第 1 种只有一次起发、一次收尾（电流表/监视机看不到抖动）；第 2 种重进后第一下就能正常起发（不会因锁残留而哑掉）。
+**失败回退点**：`git revert 75a6dd0` 回到「有条件清锁」；`git revert 18375a7` 全撤。若按一下没反应，先查是不是走了 `ExtPageSet` 等旁路建页而没经过 `DOPPLER_Start`。
 
 ---
 
-## 5. 进页不清 `ptt_down`（commit `91479b1`）
+## 5. 进页不清 `ptt_down`（`91479b1`）
 
 **症状**：上一趟按着 PTT/侧键一退页后重进，侧键一只换亚音不起载波；严重时一进页就是发射态。
-**根因**：`DOPPLER_Start()`（= 7.0 `DPH_Enter`）清了一堆状态但没清 `ptt_down/so50_tx`；残留为真时释放分支的 `if (!ptt_down)`/`if (!so50_tx)` 守卫跳过 `GENERIC_Key_PTT(false)`，`dph_save_radio()` 还把半发射态 VFO 当操作员信道存下。
-**改法**：`DOPPLER_Start` 在 `dph_save_radio()` **之前**：`ptt_down||so50_tx` 为真则清标志、清 `side1_down`、`GENERIC_Key_PTT(false)`。
+**根因**：`DOPPLER_Start()`（= 7.0 `DPH_Enter`）清了一堆状态但没清 `ptt_down/so50_tx`；残留为真时释放分支的 `if (!ptt_down)`/`if (!so50_tx)` 守卫会跳掉 `GENERIC_Key_PTT(false)`，而 `dph_save_radio()` 还会把半发射态 VFO 当成操作员信道存下来。
+**改法**：`doppler.c:479-484`，在 `dph_save_radio()`（`:490`）**之前**：`ptt_down || so50_tx` 为真则清标志并 `GENERIC_Key_PTT(false)`。
+
+**5 与 6.3 的对照（lead 要的）：6.3 也还原 `CodeType/Code`，靠的是同一对函数，所以我**没有**新增还原代码** ——
+- 6.3：`archive/firmware-6.3.0/App/app/doppler.c:140-141` 存 `saved_tx_code_type/saved_tx_code`、`:158-160` 还原；`:463` Start 里 `dph_save_radio()`；`:727` 退页路径 `dph_restore_radio()`。
+- 本树同构：`doppler.c:154-155` 存、`:173-174` 还原、`:490` Start 存、`:765` 退页还原。
+- SO-50 写码（`doppler.c:539/553/563` 直接改 `gTxVfo->freq_config_TX`）inline **不**还原，与 6.3 一模一样，都靠退页 `dph_restore_radio()` 收尾。
+- 已知局限（6.3 同样有，未改）：如果进页那一刻 VFO 上残留的是 SO-50 的码，`dph_save_radio` 会把它当成操作员原值存下来，退页「还原」成 SO-50 亚音。
 
 **真机复现**
-1. 进页 → 按住侧键一（或 PTT）→ 保持按住按 EXIT 退页 → 松开。
+1. 进页 → 按住侧键一（或 PTT）→ 保持按住按 EXIT → 松开。
 2. 重进多普勒页，按一下侧键一。
 
-**改后应见**：重进后第一下就正常起发；进页瞬间无载波（电流表）；退页恢复的频点/功率是 RX 侧的值。
-**失败回退点**：`git revert 91479b1`。若"进页仍有载波"，说明残留不是本页标志引起的（别处 `GENERIC_Key_PTT(true)` 没配对），继续查 `gCurrentFunction` 进页时是不是 `FUNCTION_TRANSMIT`。
+**改后应见**：重进瞬间无载波（电流表），第一下侧键一就在 PRE/RUN 正常起发；退页恢复的频点/功率是 RX 侧的值。
+**失败回退点**：`git revert 91479b1`。若进页仍有载波，残留不是本页标志引起的（别处 `GENERIC_Key_PTT(true)` 没配对），继续查进页瞬间 `gCurrentFunction` 是否为 `FUNCTION_TRANSMIT`。
 
 ---
 
-## 回归清单（改完顺手过一遍，HANDOFF:248 的既有约定）
+## 6. 回归清单（改完顺手过一遍，HANDOFF:248 的既有约定）
 
 - READY/预听页 PTT 与侧键一必须拒发（双响），PRE/RUN/POST 必须能起发。
-- 侧键一/侧键二不串发：按侧键一不应触发哑音环，按侧键二不应起载波。
+- 侧键一/二不串发：按侧键一不触发哑音环，按侧键二不起载波。
 - ▼ 前进、▲ 后退；进度钳 `[0, total-1]`，尾音页不回绕。
 - 预听页与尾音页显示 TX 频率，READY 显示表项下行频率。
 - 越界样点钉 `pts-1`。
 - 退页恢复：频点/功率/发射亚音回到进页前。
+- 手机侧：`ExtControl` 进/出各一次、`ExtPush` 两次、心跳超时一次，页面与频点都不跑偏。
 
-## 需操作员确认（我没瞎改的部分）
+## 7. 需操作员确认
 
-1. **第 3 条的 `sub` 口径**：HANDOFF 写 `sub != 0`，那是 7.0 的变量（0=跟踪,1=时钟,2=校准,3=信息）。本树没有 `sub`，我按 `cal_mode`(KEY_9 校准) + `info_mode`(KEY_0) 映射。若你指的其实是「亚音/编码（`cur_tone10`）不为 0」，那是另一条完全不同的路径（`ExtSetTone`/`dph_handle_tx`），要重开一条。
-2. **第 3 条附加的 `left < -dur → auto_armed = false`**：这条不在 HANDOFF 原文里，是我顺手堵的"永久武装"。若你希望过站后仍保留武装位（等下一趟同名卫星手动触发），说一声我撤掉这一段。
-3. **第 1 条交还会重置 `cur_tone10`**：`dph_load_entry` 把亚音拉回表项 `ctcss10`。如果手机在控制期间用 `ExtSetTone` 设过亚音、且希望交还后保留，需要改成"重装频点但不覆盖 tone"。
-4. **第 5 条没还原 `gTxVfo->freq_config_TX` 的 `CodeType/Code`**：7.0 的 `DPH_So50Release` 会还原操作员原亚音（可能是 DCS）。本树没有 `so50_own` 这一层，我只收了载波。要不要连亚音一起还原，需要你定。
-5. **第 2 条只覆盖相位切换调频**：`DOPPLER_Start` L484 的进页调频与 `DOPPLER_ExtPush` L961 的手机推送调频没换（前者进页时按定义无载波，后者已有 `!ptt_down && !so50_tx` 守卫）。要不要统一成 `dph_tune_safe`，你定。
-6. **编译与烧录**：沙箱无 arm 工具链，本机也无 `gcc/clang`，我一行都没编译过。真机验之前先 `cmake --fresh --preset Fusion && cmake --build --preset Fusion -j`，编红了把报错贴回来。
-7. **双键同按**（HANDOFF:262 明确"决定不修"）没动。
+1. **第 3 条口径**（唯一没改的）：见第 3 节 (a)/(b)。默认我按「不动」交，等你一句话。
+2. **第 1 条交还会把 `cur_tone10` 拉回表项 `ctcss10`**（`dph_load_entry` `:194`）。如果手机控制期间用 `ExtSetTone` 设过亚音且希望交还后保留，需要改成「重装频点但不覆盖 tone」。
+3. **第 2 条判据包含 `gCurrentFunction`**：只信本页标志会漏 DTMF 尾音（那时 `ptt_down` 是假），所以保留了全局判据。若你认为 DTMF 期间允许改数字显示以外的行为，告诉我。
+4. **编译与烧录**：沙箱无 arm 工具链，一行未编译。先 `cmake --fresh --preset Fusion && cmake --build --preset Fusion -j`（或 `build_fw.bat`），编红了把报错贴回来。
+5. **双键同按**（HANDOFF:262 明确「决定不修」）没动。
 
-## 一条命令行验证（可选，用镜像内建的 0x0742/0x0741）
+## 8. 一条命令行验证（镜像内建 0x0741/0x0742）
 
-进页后按 M 长按武装 → 按 KEY_9 进校准页 → 等 AOS → 抓屏对照三处：屏幕相位文案、`ExtState()` 的 bit1/bit3、以及进度条起点。按键注入用 `dev_call{cmd:"key", key:"KEY_MENU", hold_ms:1200}`，抓屏用 `dev_call{cmd:"screenshot"}`。
+进页后长按 M 武装 → 按 KEY_9 进对时子页（本条只验屏幕/相位，不验第 3 条）→ 抓屏对照三处：相位文案、`ExtState()` 的 bit1/bit3、进度条起点。
+按键注入 `dev_call{cmd:"key", key:"KEY_MENU", hold_ms:1200}`，抓屏 `dev_call{cmd:"screenshot"}`。
