@@ -615,14 +615,28 @@ static void scenario_s3(const char *table)
            (unsigned)gRxVfo->OUTPUT_POWER, (unsigned)OUTPUT_POWER_HIGH);
     check(gRxVfo->OUTPUT_POWER == OUTPUT_POWER_HIGH, "页内确实把功率顶到了 HIGH");
 
+    /* KEY_6 功率三档环：HIGH(7) → MID(6) → LOW1(1) → HIGH(7)（CTRL 23） */
+    sim_mark("KEY_6 切功率三档环（HIGH → MID → LOW1 → HIGH）");
+    key_tap(KEY_6);
+    check(gTxVfo->OUTPUT_POWER == OUTPUT_POWER_MID, "KEY_6 第 1 下：HIGH → MID");
+    key_tap(KEY_6);
+    check(gTxVfo->OUTPUT_POWER == OUTPUT_POWER_LOW1, "KEY_6 第 2 下：MID → LOW1");
+    key_tap(KEY_6);
+    check(gTxVfo->OUTPUT_POWER == OUTPUT_POWER_HIGH, "KEY_6 第 3 下：LOW1 → HIGH");
+
+    /* 退页必须恢复硬件原频并置 gFlagReconfigureVfos（CTRL 24） */
+    gFlagReconfigureVfos = false;
     sim_mark("EXIT 退页");
     key_tap(KEY_EXIT);
     sim_run_ms(50);
 
-    printf("# 退页后 gEeprom.VfoInfo[0].OUTPUT_POWER = %u\n",
-           (unsigned)gEeprom.VfoInfo[0].OUTPUT_POWER);
+    printf("# 退页后 gEeprom.VfoInfo[0].OUTPUT_POWER = %u  chip=%u  reconf=%d\n",
+           (unsigned)gEeprom.VfoInfo[0].OUTPUT_POWER,
+           (unsigned)g_chip.freq10, (int)gFlagReconfigureVfos);
     check(gEeprom.VfoInfo[0].OUTPUT_POWER == OUTPUT_POWER_LOW1,
           "退页后操作员那条信道的功率仍是 1 W（交接-26 ③）");
+    check(gFlagReconfigureVfos, "退页后置位 gFlagReconfigureVfos 通知主循环恢复原信道寄存器");
+    check_freq(g_chip.freq10, 14580000u, "退页后芯片频率写回原信道频率");
 }
 
 
@@ -1242,12 +1256,12 @@ static void scenario_s7(const char *table)
      * 两窗 x 区间不相交，任一条掉字都会单独变红。 */
     {
         UI_DisplayDoppler();
-        uint32_t step_px = count_pixels(110, 127, 38, 43);
-        uint32_t bw_px   = count_pixels(5, 32, 20, 25);
+        uint32_t step_px = count_pixels(110, 127, 35, 40);
+        uint32_t bw_px   = count_pixels(5, 32, 23, 28);
 
-        printf("# 步进那格的像素数 = %lu（x110..127 y38..43）\n",
+        printf("# 步进那格的像素数 = %lu（x110..127 y35..40）\n",
                (unsigned long)step_px);
-        printf("# 带宽那格的像素数 = %lu（x5..32 y20..25）\n",
+        printf("# 带宽那格的像素数 = %lu（x5..32 y23..28）\n",
                (unsigned long)bw_px);
         check(step_px > 0u,
               "跟踪页一进来就印出步进（E9：常驻，不再 3 秒闪现）");
@@ -1860,6 +1874,18 @@ static void scenario_s11(const char *table)
     check(DPH_PhaseGet() == 2u,
           "信息子页开着也照样到点进跟踪页（Bug 3：子页闸门不许挂起倒计时）");
     check((DOPPLER_ExtState() & 0x08u) == 0u, "进 RUN 之后武装位已被清掉");
+
+    /* ---- e) 跨日守卫（CTRL 25）：过境日在 9802，今天是 9801、钟点已过 10 s → 不许提前开跑 ---- */
+    key_tap(KEY_EXIT); /* RUN -> DONE */
+    key_tap(KEY_EXIT); /* DONE -> READY */
+    key_tap(KEY_EXIT); /* READY -> OFF */
+    check(DOPPLER_SetClock(9801u, 15u), "校时到过境前一天（day=9801, sec=15 > aos 10）");
+    sim_mark("跨日测试：过境在次日 9802，今日 9801 已过同钟点，不许误触发自动开跑");
+    DOPPLER_Start();
+    sim_run_ms(500);
+    printf("# 跨日测试 phase = %u（必须 1=READY，2=RUN 即把明天的过境当今天跑了）\n",
+           (unsigned)DPH_PhaseGet());
+    check(DPH_PhaseGet() == 1u, "次日过境在今日同钟点不得误触发自动开跑（CTRL 25）");
 }
 
 /* ---------------- 交接-32：侧键二的“关”站（只验音环） ---------------- */

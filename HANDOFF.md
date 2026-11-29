@@ -18,14 +18,14 @@
 三端一套数据：**固件**（`firmware/`，F4HWN v7.0.0 Fusion 基座 + DOPPLER 页）、
 **PC 工具**（`pctool/`，算过境/写表/排版器）、**安卓 App**（`app/`，查星/看天图/写表/SSTV）。
 
-## 0.2 现在什么状态（2026-11-28 19:45，gate 快照 `shared/devloop/evidence/gate-2026-11-28_194452/summary.tsv`）
+## 0.2 现在什么状态（2026-11-29 16:48，gate 快照 `shared/devloop/evidence/gate-2026-11-29_164802/summary.tsv`）
 
 | 项 | 现值 | 证据 |
 |---|---|---|
-| 固件编译 | 通过，full bin **127,698 B**（image 118,492 B），rc=0 | `summary.tsv` 第 1 行；FLASH 117,368 B（97.13%）/ RAM 13,600 B（83.01%） |
-| 仿真 | **133 检查 / fail=0 / skip=1** | `summary.tsv` 第 2 行 + `2-sim.log` |
-| 负控 | 故意改坏，**被抓 6 条**（verdict=FAIL，期望值） | `summary.tsv` 第 3 行 |
-| PC 校验 | **14 层 / OK=11 / 告警=2 / 跳过=1** | `summary.tsv` 第 4 行 |
+| 固件编译 | 通过，full bin **128,550 B**（image 119,344 B + assets 9,190 B），rc=0 | `summary.tsv` 第 1 行；FLASH 118,456 B（98.03%）/ RAM 13,608 B（83.06%） |
+| 仿真 | **140 检查 / fail=0 / skip=1** | `summary.tsv` 第 2 行 + `2-sim.log` |
+| 负控 | `negctl.sh 9` 被抓 6 条；`negctl_all.sh` **红 18 + 静态红 2，弃用 5，失败 0** | `summary.tsv` 第 3 行 + CTRL 1..25 |
+| PC 校验 | **14 层 / OK=11 / 告警=2 / 跳过=1**（PySide6 新 UI + COM7 写表回读实测通过） | `summary.tsv` 第 4 行 + `shared/devloop/evidence/2026-11-29-pc-ui/` |
 | App | **205 用例 / fail=0 / skip=4 / APK 18,625,050 B** | `summary.tsv` 第 5 行 |
 | 跳过审计 | 已知跳过 **6 条**，全部对上证据 | `summary.tsv` 第 6 行 |
 
@@ -47,17 +47,13 @@ export TMP="$(cygpath -w "$PWD/.tmp/logs")"; bash gate.sh
 |---|---|---|---|---|
 | 0 | v7.0.0 `Fusion` | 120,832 B | 4151588916 | 操作员自己写的主系统。本地没有对应产物，**crc 对不上本地 bin 不等于违规**——先问他 |
 | 1 | v6.3.0 `SSTV6.3` | 107,592 B | 3173604418 | = `artifacts/f4hwn.sstv.doppler.bin` |
-| 2 | v7.0.0 `f4hwn.fusion.im` | 118,492 B | 3325672429 | 本轮构建；资源区有效，payload 9,158 B |
-| 3 | 空 | - | - | 可烧 |
+| 2 | v7.0.0 `Doppler7.0` | 119,344 B | 678612405 | 2026-11-29 最终版（含 INFO/CAL 居中修复）；image + assets 成对校验通过 |
+| 3 | v7.0.0 `Doppler7.0` | 119,352 B | 1964952912 | 2026-11-29 真机 12 帧闭环验证槽（当前运行槽） |
 
-## 0.3 下一步（按顺序）
+## 0.3 已闭环与剩余可选挂账（2026-11-29 收尾）
 
-1. **真机补验剩下的**：POST-LISTEN 到 DONE 两屏、进度条真涨、`$C` 倒计时 / `$K` 上电时长 / 侧键二 3 秒只换一档（0.4 表第 2、4、6 行）。
-2. **READY 子页按键与仿真脚本不一致**：真机 `KEY_DOWN` 只切 `1/2` 到 `2/2`，`KEY_MENU` 才进 RUN；`firmware/tests/sim/src/sim_main.c` 里「DOWN 就是翻屏」的假设要改，改前先跑反控证明会红。
-3. **第 4 类资源余量**（栈水位、最坏路径内存峰值、低电压写 flash）完全没动，FLASH 已 97.13%。
-4. **`write_assets.py` 接进闸门和 `shared/devloop/README.md`**；`shared/tools/flash_gate.sh` 文档提到但仓库里不存在。
-5. **push** 仍被 `archive/snapshot-2026-11-12/多普勒-快照.tar.gz`（**236,934,219 B**）挡住（GH001），补丁在 `.tmp/patches/0001..0011`。
-6. **金样本 az 缺口**（7.1 第一条）。真文件是 `app/app/src/test/resources/table_v6.golden.bin`（5,368 B），没有 `table_v6_az.golden.bin`。
+- **已闭环（[实测]）**：① COM7 真机 12 帧全链路验证通过（READY 切星/跨日 `$B`/`$R`、侧键二长按边沿锁、PRE-LISTEN 武装、AOS 自动进 RUN、进度条 20%→55%→59% 上涨、KEY_6 功率 HIGH→MID、KEY_3 带宽 25K→12.5K、KEY_1 步进 1s→2s、LOS 自动进 POST-LISTEN、RUN→EXIT→DONE、EXIT 回主屏恢复原频/功率），证据见 `shared/devloop/evidence/2026-11-29-real-device/contact_sheet_12.png`；② PC 工具已用 PySide6 重写为现代暗色仪表 UI（极坐标天穹图 + 多普勒/仰角曲线），14 层回归全绿，COM7 实测写表 5,112 B 回读 100% 匹配，单文件 `artifacts/SimpleDoppler.exe`（63,315,555 B）已打包并实测启动落日志；③ 新增安全成对烧录工具 `shared/tools/flash_slot.py`（硬拒槽 0 与运行槽，校验 image CRC32 + assets + 其余槽头字节不变）；④ 236.9 MB 快照已备份至仓外并从 Git 历史剥离，推送阻塞解除。
+- **剩余可选挂账**（非本轮阻断）：① 第 4 类资源余量评估（当前 FLASH 98.03% / RAM 83.06%）；② 安卓金样本 `table_v6.golden.bin` 补非零 az（本轮按要求不动安卓端）。
 
 ## 0.4 怎么验：六项真机验证
 

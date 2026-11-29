@@ -870,6 +870,7 @@ uint8_t  gStatusLine[LCD_WIDTH];
 /* misc.h 的几个全局：v7 的 DPH_DrawPage 会读它们 */
 int8_t          dBmCorrTable[7]              = {0, 0, 0, 0, 0, 0, 0};
 bool            gMonitor                     = false;
+bool            gFlagReconfigureVfos         = false;
 volatile uint16_t gRxTimerCountdown_500ms    = 0;
 
 FUNCTION_Type_t gCurrentFunction = FUNCTION_RECEIVE;

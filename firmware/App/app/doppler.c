@@ -17,6 +17,7 @@
 #include "external/printf/printf.h"
 #include "frequencies.h"
 #include "functions.h"
+#include "helper/battery.h"
 #include "misc.h"
 #include "radio.h"
 #include "settings.h"
@@ -174,9 +175,17 @@ static void dph_restore_radio(void)
         gTxVfo->freq_config_TX.Frequency  = saved_tx_freq;
         gTxVfo->freq_config_TX.CodeType   = saved_tx_code_type;
         gTxVfo->freq_config_TX.Code       = saved_tx_code;
+        RADIO_ConfigureSquelchAndOutputPower(gTxVfo);
     }
-    if (gRxVfo)
+    if (gRxVfo) {
         gRxVfo->OUTPUT_POWER              = saved_power;
+        if (gRxVfo != gTxVfo)
+            RADIO_ConfigureSquelchAndOutputPower(gRxVfo);
+    }
+    BK4819_ExitSubAu();
+    if (saved_rx_freq != 0u)
+        dph_set_freq(saved_rx_freq);
+    gFlagReconfigureVfos              = true;
     radio_saved                       = false;
     last_freq                         = 0;
 }
@@ -321,13 +330,38 @@ static uint32_t dph_rx_freq_at(int32_t el_ms)
     return (uint32_t)((int32_t)cur_entry.freq10 + dph_sample_offset((uint16_t)idx));
 }
 
+static uint32_t dph_ymd_to_days(uint32_t yr, uint32_t mo, uint32_t dy)
+{
+    static const uint16_t mdays[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+    uint32_t y = (yr >= 2000u) ? (yr - 2000u) : 0u;
+    uint32_t days = y * 365u + ((y + 3u) / 4u);
+    if (mo >= 1u && mo <= 12u)
+        days += mdays[mo - 1u];
+    if (dy >= 1u)
+        days += (dy - 1u);
+    if (mo > 2u && (yr % 4u) == 0u)
+        days++;
+    return days;
+}
+
 static int32_t dph_aos_left_sec(void)
 {
     if (!clock_set || !hdr_valid)
         return -1;
-    uint32_t now_s = clk_sec;
-    uint32_t aos_s = (uint32_t)cur_entry.aos_min * 2u;
-    return (int32_t)aos_s - (int32_t)now_s;
+    int32_t day_diff = 0;
+    if (hdr.date != 0u && clk_days > 0u) {
+        uint32_t yr = 2000u + ((hdr.date >> 9) & 0x7Fu);
+        uint32_t mo = (hdr.date >> 5) & 0x0Fu;
+        uint32_t dy = hdr.date & 0x1Fu;
+        if (mo >= 1u && mo <= 12u && dy >= 1u && dy <= 31u) {
+            uint32_t pass_day = dph_ymd_to_days(yr, mo, dy) + (uint32_t)(cur_entry.flags & 0x0Fu);
+            day_diff = (int32_t)pass_day - (int32_t)clk_days;
+            if (day_diff > 20000) day_diff = 20000;
+            if (day_diff < -20000) day_diff = -20000;
+        }
+    }
+    int32_t aos_s = (int32_t)((uint32_t)cur_entry.aos_min * 2u);
+    return day_diff * 86400 + (aos_s - (int32_t)clk_sec);
 }
 
 static void dph_save_cal(int32_t ppm)
@@ -563,14 +597,15 @@ static void dph_handle_tx(bool pressed, bool is_so50)
             AUDIO_PlayBeep(BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL);
             return;
         }
+        uint16_t active_tone10 = cur_tone10;
         if (is_so50) {
             so50_tx = true;
+            active_tone10 = (cur_tone10 > 0) ? cur_tone10 : 670u;
             if (gTxVfo) {
-                uint16_t t10 = (cur_tone10 > 0) ? cur_tone10 : 670u;
                 gTxVfo->freq_config_TX.CodeType = CODE_TYPE_CONTINUOUS_TONE;
                 uint8_t code = 0;
                 for (uint8_t i = 0; i < 50u; i++) {
-                    if (CTCSS_Options[i] == t10) {
+                    if (CTCSS_Options[i] == active_tone10) {
                         code = i;
                         break;
                     }
@@ -596,14 +631,16 @@ static void dph_handle_tx(bool pressed, bool is_so50)
                 }
             }
         }
-        if (cur_tone10 > 0)
-            BK4819_SetCTCSSFrequency(cur_tone10);
+        if (active_tone10 > 0)
+            BK4819_SetCTCSSFrequency(active_tone10);
         else
             BK4819_ExitSubAu();
         uint32_t tx_f = DPH_Tx10WithOff(dph_cur_off_hz());
         if (tx_f == 0u) tx_f = cur_entry.up10;
-        if (gTxVfo)
+        if (gTxVfo) {
             gTxVfo->freq_config_TX.Frequency = tx_f;
+            RADIO_ConfigureSquelchAndOutputPower(gTxVfo);
+        }
         dph_set_freq(tx_f);
         GENERIC_Key_PTT(true);
     } else {
@@ -747,11 +784,7 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             uint32_t mm = (uint32_t)cal_digits[10] * 10u + cal_digits[11];
             uint32_t ss = (uint32_t)cal_digits[12] * 10u + cal_digits[13];
             if (yr >= 2020u && mo >= 1u && mo <= 12u && dy >= 1u && dy <= 31u && hh < 24u && mm < 60u && ss < 60u) {
-                uint32_t days = (yr - 2000u) * 365u + ((yr - 2001u) / 4u);
-                static const uint16_t mdays[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
-                days += mdays[mo - 1u] + (dy - 1u);
-                if (mo > 2u && (yr % 4u) == 0u) days++;
-                DOPPLER_SetClock(days, hh * 3600u + mm * 60u + ss);
+                DOPPLER_SetClock(dph_ymd_to_days(yr, mo, dy), hh * 3600u + mm * 60u + ss);
             }
             cal_mode = false;
             cal_digit_cnt = 0;
@@ -813,10 +846,36 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         return;
     }
 
+    if (Key == KEY_1 && !bKeyHeld) {
+        if (step_override_ms == 1000u) step_override_ms = 2000u;
+        else if (step_override_ms == 2000u) step_override_ms = 5000u;
+        else if (step_override_ms == 5000u) step_override_ms = 10000u;
+        else step_override_ms = 1000u;
+        gUpdateDisplay = true;
+        return;
+    }
+
+    if (Key == KEY_3 && !bKeyHeld) {
+        if (gRxVfo) {
+            gRxVfo->CHANNEL_BANDWIDTH = (gRxVfo->CHANNEL_BANDWIDTH == BANDWIDTH_WIDE)
+                                        ? BANDWIDTH_NARROW : BANDWIDTH_WIDE;
+            if (gTxVfo && gTxVfo != gRxVfo)
+                gTxVfo->CHANNEL_BANDWIDTH = gRxVfo->CHANNEL_BANDWIDTH;
+            BK4819_SetFilterBandwidth(gRxVfo->CHANNEL_BANDWIDTH, false);
+            gUpdateDisplay = true;
+        }
+        return;
+    }
+
     if (Key == KEY_6 && !bKeyHeld) {
         if (gTxVfo) {
-            gTxVfo->OUTPUT_POWER = (uint8_t)((gTxVfo->OUTPUT_POWER + 1u) % 3u);
-            if (gRxVfo) gRxVfo->OUTPUT_POWER = gTxVfo->OUTPUT_POWER;
+            uint8_t pwr = gTxVfo->OUTPUT_POWER;
+            if (pwr == OUTPUT_POWER_HIGH) pwr = OUTPUT_POWER_MID;
+            else if (pwr == OUTPUT_POWER_MID) pwr = OUTPUT_POWER_LOW1;
+            else pwr = OUTPUT_POWER_HIGH;
+            gTxVfo->OUTPUT_POWER = pwr;
+            if (gRxVfo) gRxVfo->OUTPUT_POWER = pwr;
+            RADIO_ConfigureSquelchAndOutputPower(gTxVfo);
             gUpdateDisplay = true;
         }
         return;
@@ -873,11 +932,13 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         } else if (phase == DPH_PHASE_RUN && hdr_valid) {
             /* KEY_DOWN moves forward (+1), KEY_UP moves backward (-1), signed clamp [0, total-1] */
             int32_t dir = (Key == KEY_UP) ? -1 : 1;
+            int32_t step_ms = step_override_ms ? (int32_t)step_override_ms : 1000;
             int32_t total_ms = (int32_t)cur_entry.dur_s * 1000;
-            int32_t next_ms = elapsed_ms + dir * 1000;
+            int32_t next_ms = elapsed_ms + dir * step_ms;
             if (next_ms < 0) next_ms = 0;
             if (total_ms > 0 && next_ms > total_ms - 1) next_ms = total_ms - 1;
             elapsed_ms = next_ms;
+            dph_tune_safe(dph_rx_freq_at(elapsed_ms));
             gUpdateDisplay = true;
         }
     }
@@ -1187,12 +1248,16 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
             }
             case 'x': sprintf(tmp, "%s", ptt_down || so50_tx ? "TX" : "RX"); break;
             case 'C': {
-                int32_t rem = (int32_t)cur_entry.dur_s - (elapsed_ms / 1000);
-                if (rem < 0) rem = 0;
-                sprintf(tmp, "%02d:%02d", (int)(rem / 60), (int)(rem % 60));
+                if (clock_set) {
+                    sprintf(tmp, "%02u:%02u",
+                            (unsigned)((clk_sec / 3600u) % 24u),
+                            (unsigned)((clk_sec / 60u) % 60u));
+                } else {
+                    sprintf(tmp, "--:--");
+                }
                 break;
             }
-            case '!': sprintf(tmp, "M:RUN"); break;
+            case '!': sprintf(tmp, "%s", auto_armed ? "ARMED" : "M:RUN"); break;
             case '>': sprintf(tmp, "%s%d", cal_ppm >= 0 ? "+" : "", (int)cal_ppm); break;
             case '#': sprintf(tmp, "%s", DPH_FW_TAG); break;
             case '%': sprintf(tmp, "%s", __DATE__); break;
@@ -1202,7 +1267,11 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
             case 'r': sprintf(tmp, "%s", (ptt_down || so50_tx) ? " " : ">"); break;
             case 't': sprintf(tmp, "%s", (ptt_down || so50_tx) ? ">" : " "); break;
             case '<': sprintf(tmp, "%u", (unsigned)tune_count); break;
-            case '=': sprintf(tmp, "7.4V"); break;
+            case '=': {
+                uint16_t mv = gBatteryVoltageAverage;
+                sprintf(tmp, "%u.%uV", (unsigned)(mv / 100u), (unsigned)((mv / 10u) % 10u));
+                break;
+            }
             case '?': sprintf(tmp, "%u", (unsigned)phase); break;
             case '@': sprintf(tmp, "NO TABLE"); break;
             case '^': sprintf(tmp, "%u", (unsigned)hdr.count); break;
@@ -1217,8 +1286,24 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
                 break;
             }
             case 'B': {
+                uint16_t yr = (uint16_t)(2000u + ((hdr.date >> 9) & 0x7Fu));
                 uint16_t mo = (uint16_t)((hdr.date >> 5) & 0x0Fu);
                 uint16_t dy = (uint16_t)(hdr.date & 0x1Fu);
+                uint8_t add = (uint8_t)(cur_entry.flags & 0x0Fu);
+                if (mo >= 1u && mo <= 12u && dy >= 1u && dy <= 31u) {
+                    static const uint8_t dpm[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+                    while (add > 0u) {
+                        uint8_t md = dpm[mo - 1u];
+                        if (mo == 2u && (yr % 4u) == 0u) md = 29u;
+                        dy++;
+                        if (dy > md) {
+                            dy = 1u;
+                            mo++;
+                            if (mo > 12u) { mo = 1u; yr++; }
+                        }
+                        add--;
+                    }
+                }
                 sprintf(tmp, "%02u/%02u", (unsigned)mo, (unsigned)dy);
                 break;
             }
@@ -1247,8 +1332,41 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
                 sprintf(tmp, "%s%d", off >= 0 ? "+" : "", (int)off);
                 break;
             }
-            case 'R': sprintf(tmp, "0s"); break;
-            case 'W': sprintf(tmp, "%us", (unsigned)cur_entry.dur_s); break;
+            case 'R': {
+                int32_t left = dph_aos_left_sec();
+                if (!clock_set) {
+                    sprintf(tmp, "--:--");
+                } else if (left <= 0) {
+                    sprintf(tmp, "0s");
+                } else if (left < 60) {
+                    sprintf(tmp, "%ds", (int)left);
+                } else if (left < 3600) {
+                    sprintf(tmp, "%02d:%02d", (int)(left / 60), (int)(left % 60));
+                } else {
+                    int32_t h = left / 3600;
+                    int32_t m = (left % 3600) / 60;
+                    if (h > 99) h = 99;
+                    sprintf(tmp, "%dh%02d", (int)h, (int)m);
+                }
+                break;
+            }
+            case 'W': {
+                if (!hdr_valid || cur_entry.pts == 0u) {
+                    sprintf(tmp, "0.0K");
+                } else {
+                    int32_t o0 = dph_sample_off_hz(0u);
+                    int32_t om = dph_sample_off_hz((uint16_t)(cur_entry.pts / 2u));
+                    int32_t o1 = dph_sample_off_hz((uint16_t)(cur_entry.pts - 1u));
+                    int32_t lo = o0, hi = o0;
+                    if (om < lo) lo = om;
+                    if (om > hi) hi = om;
+                    if (o1 < lo) lo = o1;
+                    if (o1 > hi) hi = o1;
+                    uint32_t span_100 = (uint32_t)(hi - lo + 50) / 100u;
+                    sprintf(tmp, "%u.%uK", (unsigned)(span_100 / 10u), (unsigned)(span_100 % 10u));
+                }
+                break;
+            }
             case 'X': sprintf(tmp, "%d", (int)cal_ppm); break;
             default:  sprintf(tmp, "-"); break;
         }
@@ -1309,14 +1427,16 @@ static void DPH_DrawPage(uint8_t page)
             if (it->font == 3) {
                 UI_DisplayFrequency(buf, it->x, line, it->align == 1);
             } else {
-                uint8_t w = (uint8_t)(len * 6u);
+                uint8_t w = (uint8_t)(len * 7u);
                 uint8_t x = it->x;
                 if (it->align == 2) x = (x >= w) ? (uint8_t)(x - w) : 0u;
                 else if (it->align == 1) x = (x >= w / 2u) ? (uint8_t)(x - w / 2u) : 0u;
-                if (it->font == 2) {
-                    UI_PrintStringSmallBold(buf, x, 0, line);
-                } else {
-                    UI_PrintStringSmallNormal(buf, x, 0, line);
+                if (line < FRAME_LINES) {
+                    if (it->font == 2) {
+                        UI_PrintStringSmallBold(buf, x, 0, line);
+                    } else {
+                        UI_PrintStringSmallNormal(buf, x, 0, line);
+                    }
                 }
             }
         }
@@ -1326,25 +1446,25 @@ static void DPH_DrawPage(uint8_t page)
 static void DPH_DrawCal(void)
 {
     char buf[24];
-    UI_PrintStringSmallBold("TIME CALIBRATE", 14, 127, 0);
+    UI_PrintStringSmallBold("TIME CALIBRATE", 0, 127, 0);
     char d[15];
     for (uint8_t i = 0; i < 14; i++)
         d[i] = (i < cal_digit_cnt) ? (char)('0' + cal_digits[i]) : '_';
     d[14] = 0;
     sprintf(buf, "%.4s-%.2s-%.2s", d, d + 4, d + 6);
-    UI_PrintStringSmallBold(buf, 22, 127, 2);
+    UI_PrintStringSmallBold(buf, 0, 127, 2);
     sprintf(buf, "%.2s:%.2s:%.2s", d + 8, d + 10, d + 12);
-    UI_PrintStringSmallBold(buf, 30, 127, 4);
-    GUI_DisplaySmallest("*:DEL  M:OK  EXIT:ESC", 10, 50, false, true);
+    UI_PrintStringSmallBold(buf, 0, 127, 4);
+    GUI_DisplaySmallest("*:DEL  M:OK  EXIT:ESC", 22, 50, false, true);
 }
 
 static void DPH_DrawInfo(void)
 {
-    UI_PrintStringSmallBold("SimpleDoppler V3", 10, 127, 0);
-    UI_PrintStringSmallNormal("Dev : BG0FPJ", 8, 127, 2);
-    UI_PrintStringSmallNormal("Base: F4HWN " DPH_FW_TAG, 8, 127, 3);
-    GUI_DisplaySmallest("Built: " __DATE__, 8, 38, false, true);
-    GUI_DisplaySmallest("EXIT / 0: BACK", 28, 50, false, true);
+    UI_PrintStringSmallBold("SimpleDoppler V3", 0, 127, 0);
+    UI_PrintStringSmallNormal("Dev: BG0FPJ", 0, 127, 2);
+    UI_PrintStringSmallNormal("F4HWN " DPH_FW_TAG, 0, 127, 3);
+    GUI_DisplaySmallest("Built: " __DATE__, 28, 38, false, true);
+    GUI_DisplaySmallest("EXIT / 0: BACK", 36, 50, false, true);
 }
 
 void UI_DisplayDoppler(void)

@@ -15,9 +15,16 @@ import struct
 import sys
 import threading
 import time
-import tkinter as tk
 from datetime import datetime, timezone, timedelta
-from tkinter import ttk, messagebox
+from PySide6.QtCore import Qt, QObject, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView, QApplication, QCheckBox, QComboBox, QFrame,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
+)
+from qt_widgets import DARK_QSS, DopplerCurveWidget, PolarSkyWidget
 
 import doppler_core as core
 import i18n
@@ -165,6 +172,13 @@ class Link:
     def __init__(self, port, timeout=1.0):
         self.ser = serial.Serial(port, 38400, timeout=timeout)
         self.buf = bytearray()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.close()
+        return False
 
     def close(self):
         try:
@@ -961,52 +975,55 @@ def refresh_entry_freqs(sats, entries, current_sat=None):
     return changed, missing
 
 
-class Tool(tk.Tk):
+# ------------------------------------------------------------------ PySide6 UI
+class _QtBridge(QObject):
+    sats_loaded = Signal(object, object)          # (sats_or_None, err_or_None)
+    passes_ready = Signal(int, object)            # (gen, passes)
+    ports_ready = Signal(object)                  # (list[str])
+    write_progress = Signal(str, int)             # (text, pct)
+    write_done = Signal(str, str)                 # (text, level)
+    write_finished = Signal()
+
+
+class _CompatLineEdit(QLineEdit):
+    """QLineEdit with thin .get()/.delete(0,'end')/.insert(0,v) shims for legacy unit stubs."""
+
+    def get(self):
+        return self.text()
+
+    def delete(self, _a=0, _b=None):
+        self.clear()
+
+    def insert(self, _idx, val):
+        self.setText(str(val))
+
+
+class Tool(QMainWindow):
     def __init__(self):
         super().__init__()
         self.cfg = self.load_cfg()
         i18n.set_language(self.cfg.get("lang", "zh"))
-        # 切换语言时要重画的东西：build() 里每处登记一条闭包。
         self._lang_hooks = []
-        # 标题只放程序名和开发者，基座致谢挪到左栏底部（见下）。
-        # 原来把"（固件基座 F4HWN SSTV）"塞进标题栏，任务栏一缩就变成
-        # "多普勒过境表 · BG0…"，两个名字都读不全 —— 致谢不该靠标题栏承载。
-        self.title(tr("{app} · 写表").format(app=tr(APP_NAME)))
-        try:
-            self.iconbitmap(_res("app.ico"))
-        except Exception as e:
-            print("iconbitmap failed:", e, file=sys.stderr)
-        # 任务栏不吃 iconbitmap 的单帧 ico：它要 16/32 的小图，给大图它会自己缩成一团。
-        # iconphoto 可以一次给一串尺寸，Windows 挑最接近的那个。
-        self._icons = []
-        for _sz in (16, 32, 48, 256):
-            _p = _res(os.path.join("ico", f"app_{_sz}.png"))
-            if os.path.exists(_p):
-                self._icons.append(tk.PhotoImage(file=_p))
-        if self._icons:
-            self.iconphoto(True, *self._icons)
-        self.geometry("1240x840")
-        try:
-            self.state("zoomed")
-        except Exception:
-            self.attributes("-zoomed", True)
-        self.minsize(980, 700)
-        self.configure(bg=BG)
 
-        self.sats = []            # Sat objects, favourites first
-        self._list = []           # fill_list 现在摆在列表里的那几行
-        self._am_base = None      # 业余身份 NORAD 集合（白名单 ∪ 频点表）
+        self.setWindowTitle(tr("{app} · 写表").format(app=tr(APP_NAME)))
+        self._load_window_icon()
+        self.resize(1340, 860)
+        self.setMinimumSize(1024, 700)
+
+        self.sats = []
+        self._list = []
+        self._am_base = None
         self.station_unset = False
         self.np_err = []
         self.tle_at = 0.0
-        self.tle_offline = False  # 以前只在 except 分支里才创建，命中缓存时反而炸
+        self.tle_offline = False
         self.tle_err = ""
         self.tle_from_cache = False
         self.by_norad = {}
         self.sat = None
         self.satrec = None
-        self.custom_tr = None     # "自定义…"上一次算出来的有效转发器
-        self._last_trans_i = 0    # 进"自定义…"时用它的 up 当上行默认值
+        self.custom_tr = None
+        self._last_trans_i = 0
         self.passes = []
         self.nextp = {}
         self._loaded = None
@@ -1018,21 +1035,44 @@ class Tool(tk.Tk):
         self.sort_key = "time"
         self.sort_rev = False
         self.group_ok = False
+        self.list_sort = "time"
+        self.el_filter = 0
+        self.only_checked = False
+        self._recalc_gen = 0
+        self._ui_updating = False
+        self._auto_clock_port = None
+
+        self._bridge = _QtBridge(self)
+        self._bridge.sats_loaded.connect(self._on_sats_loaded)
+        self._bridge.passes_ready.connect(self._on_passes_ready)
+        self._bridge.ports_ready.connect(self._apply_ports)
+        self._bridge.write_progress.connect(self._on_write_progress)
+        self._bridge.write_done.connect(self._on_write_done)
+        self._bridge.write_finished.connect(self._on_write_finished)
 
         self.build()
         self.reload_ports(async_scan=True)
         self.load_group()
-        self.after(100, lambda: self.load_group(force=True))
-        self.after(600_000, self._auto_refresh_tle)
+        QTimer.singleShot(150, lambda: self.load_group(force=True))
+
+        self._tle_timer = QTimer(self)
+        self._tle_timer.timeout.connect(self._auto_refresh_tle)
+        self._tle_timer.start(600_000)
+
+    def _load_window_icon(self):
+        icon = QIcon()
+        for sz in (16, 32, 48, 256):
+            p = _res(os.path.join("ico", f"app_{sz}.png"))
+            if os.path.exists(p):
+                icon.addFile(p)
+        ico_p = _res("app.ico")
+        if icon.isNull() and os.path.exists(ico_p):
+            icon = QIcon(ico_p)
+        if not icon.isNull():
+            self.setWindowIcon(icon)
 
     # --- config -----------------------------------------------------
     def load_cfg(self):
-        # 台站默认留空 = 未设置。原来这里写死 43.83 / 87.62（乌鲁木齐），
-        # 后果不是"显示不好看"：所有下次过境、仰角、斜距、多普勒样点都按
-        # 那个坐标算，别人装上直接拿一张按别人城市算的表写进电台，
-        # 而界面一路报成功。App 侧同一个 bug 已经修过并加了自检
-        # （Geo.StationStore 用 NaN 表示未设、verify_layout 禁止硬编码坐标），
-        # 这条把 PC 工具纳进同一条口径。
         base = {"lat": "", "lon": "", "days": 3, "min_el": 10.0,
                 "step": 10.0, "norad": 25544, "port": "", "fav": [25544],
                 "freq": {}, "lang": "zh", "tz_mode": "auto", "tz": ""}
@@ -1041,9 +1081,6 @@ class Tool(tk.Tk):
                 base.update(json.load(f))
         except Exception:
             pass
-        # 旧配置里存着 step=1.0 那种"密采样"的值。表区收到 32 KiB 以后，
-        # 固件对 <10 s 的表是整张拒收的，所以这里把老值就地抬到合法下限，
-        # 而不是等他点"重新计算"才弹一个看不懂的错。
         try:
             floor_s = core.DPH_STEP_MS_MIN / 1000.0
             if float(base.get("step", floor_s)) < floor_s:
@@ -1065,628 +1102,648 @@ class Tool(tk.Tk):
 
     # --- language ----------------------------------------------------
     def _tx(self, w, key):
-        """静态控件文案：现在设一次，切语言时按登记的键重设。"""
         def apply():
-            w.config(text=tr(key))
+            w.setText(tr(key))
         apply()
         self._lang_hooks.append(apply)
         return w
 
     # --- timezone ----------------------------------------------------
     def _tz_hours(self):
-        """时区唯一真值：手动填写 > 系统时区（系统自带各国政策与夏令时）。
-        界面显示、build_table 的 aos2、对时推的钟，三处必须都从这里取。"""
         if self.cfg.get("tz_mode") == "manual":
-            v = manual_tz_hours(self.e_tz.get() if hasattr(self, "e_tz")
-                                else self.cfg.get("tz", ""))
+            v = manual_tz_hours(self.cfg.get("tz", ""))
             if v is not None:
                 return v
         return core.local_tz_hours()
 
     def cur_tz(self):
-        """当前界面时区（小时）。过境结果缓存的生成代里记着它，
-        改了时区没点「计算」时，旧结果仍按旧时区显示，不会新旧混排。"""
-        return getattr(self, "_pass_tz", None)
+        return self._tz_hours()
 
     def _tz_row_refresh(self):
-        self.cb_tz_mode.config(values=[tr("自动（系统）"), tr("手动")])
-        self.cb_tz_mode.current(1 if self.cfg.get("tz_mode") == "manual" else 0)
-        manual_on = self.cfg.get("tz_mode") == "manual"
-        self.e_tz.config(state="normal" if manual_on else "disabled",
-                         disabledbackground=SIDE,
-                         bg=BAD if (manual_on and manual_tz_hours(self.e_tz.get()) is None
-                                   and self.e_tz.get()) else (CARD if manual_on else SIDE))
-        if self.e_tz.get() != str(self.cfg.get("tz", "")):
-            self.e_tz.delete(0, "end")
-            self.e_tz.insert(0, str(self.cfg.get("tz", "")))
-        self.lbl_tz.config(text=self.tz_text(),
-                           fg="#d98a5a" if (manual_on and self.e_tz.get()
-                                            and manual_tz_hours(self.e_tz.get()) is None) else DIM)
+        mode = self.cfg.get("tz_mode", "auto")
+        if hasattr(self, "cb_tz_mode"):
+            self._ui_updating = True
+            self.cb_tz_mode.blockSignals(True)
+            self.cb_tz_mode.clear()
+            self.cb_tz_mode.addItems([tr("自动（系统）"), tr("手动")])
+            self.cb_tz_mode.setCurrentIndex(1 if mode == "manual" else 0)
+            self.cb_tz_mode.blockSignals(False)
+            self._ui_updating = False
+        if hasattr(self, "e_tz"):
+            self.e_tz.setVisible(mode == "manual")
+        if hasattr(self, "lbl_tz"):
+            self.lbl_tz.setText(self.tz_text())
 
-    def on_tz_mode(self, ev=None):
-        self.cfg["tz_mode"] = "manual" if self.cb_tz_mode.current() == 1 else "auto"
+    def on_tz_mode(self, idx=None):
+        if self._ui_updating:
+            return
+        if idx is None:
+            idx = self.cb_tz_mode.currentIndex()
+        self.cfg["tz_mode"] = "manual" if idx == 1 else "auto"
         self.save_cfg()
         self._tz_row_refresh()
-        if self.cfg["tz_mode"] == "manual":
-            self.e_tz.focus_set()      # 切手动就跳进框里，不用猜点哪
-
-    def on_tz_edit(self, ev=None):
-        self.cfg["tz"] = self.e_tz.get()
-        self.save_cfg()
-        bad = manual_tz_hours(self.e_tz.get()) is None and self.e_tz.get().strip() != ""
-        self.e_tz.config(bg=BAD if bad else CARD)
-        self.lbl_tz.config(text=self.tz_text(), fg="#d98a5a" if bad else DIM)
-
-    def tz_text(self):
-        if self.cfg.get("tz_mode") == "manual":
-            v = manual_tz_hours(self.e_tz.get())
-            if v is not None:
-                return tr("时区 {tz} · 手动").format(tz=tz_label(v))
-            if not self.e_tz.get().strip():
-                return tr("手动：填 -12~14 的数字，如 5.5")
-            return tr("手动值无效，退回 {tz}").format(tz=tz_label(core.local_tz_hours()))
-        return tr("时区 {tz} · 按系统").format(tz=tz_label(core.local_tz_hours()))
-
-    def set_language(self, code):
-        code = i18n.set_language(code)
-        self.cfg["lang"] = code
-        self.save_cfg()
-        self.title(tr("{app} · 写表").format(app=tr(APP_NAME)))
-        for fn in self._lang_hooks:
-            fn()
-        self.btn_lang.config(text="中" if code == "zh" else "EN")
         self.fill_list()
-        self._render_count()
-        self._render_tle_line()
         if self.passes:
             self.show_passes(self.passes)
-        if getattr(self, "sat", None):
-            self._rebuild_trans_values()
+
+    def on_tz_edit(self):
+        raw = self.e_tz.text().strip()
+        self.cfg["tz"] = raw
+        self.save_cfg()
+        self.lbl_tz.setText(self.tz_text())
+        self.fill_list()
+        if self.passes:
+            self.show_passes(self.passes)
+
+    def tz_text(self):
+        tz = self._tz_hours()
+        if self.cfg.get("tz_mode") == "manual":
+            raw = self.cfg.get("tz", "").strip()
+            if not raw:
+                return tr("手动：填 -12~14 的数字，如 5.5")
+            if manual_tz_hours(raw) is None:
+                return tr("手动值无效，退回 {tz}").format(tz=tz_label(tz))
+            return tr("时区 {tz} · 手动").format(tz=tz_label(tz))
+        return tr("时区 {tz} · 按系统").format(tz=tz_label(tz))
+
+    def set_language(self, code):
+        i18n.set_language(code)
+        self.cfg["lang"] = i18n.get_language()
+        self.save_cfg()
+        self.setWindowTitle(tr("{app} · 写表").format(app=tr(APP_NAME)))
+        self.btn_lang.setText("中" if i18n.get_language() == "zh" else "EN")
+        for fn in self._lang_hooks:
+            try:
+                fn()
+            except Exception:
+                pass
+        self._tz_row_refresh()
+        self._render_count()
+        self._render_tle_line()
+        self._render_port_badge()
+        self._rebuild_trans_values()
+        self.fill_list()
+        if self.sat:
             self._show_freq()
-            sel = self.tree.selection()
-            if sel and self.rows:
-                try:
-                    self.show_detail(self.rows[int(sel[0])])
-                except (ValueError, IndexError):
-                    pass
+            self.lbl_blurb.setText(tr(self.sat.blurb or "业余卫星"))
+            self.lbl_blurb.adjustSize()
+        if self.passes:
+            self.show_passes(self.passes)
+        self.queue_update()
 
     def _render_count(self):
-        """左栏计数行：切语言时要按当前状态重画（set_sats/compute_next 也走这里）。
-        报的是"列表里现在摆了几行"，不是缓存里存了几条 TLE —— 后者写在下面那行。"""
-        n = len(self._list) if getattr(self, "_list", None) else sum(
-            1 for s in self.sats if s.norad in self._amateur_norads())
-        if getattr(self, "station_unset", False):
-            self.lbl_count.config(text=tr("{n} 颗 未设台站").format(n=n))
+        if self.station_unset:
+            self.lbl_count.setText(tr("{n} 颗 未设台站").format(n=len(self.sats)))
         else:
-            self.lbl_count.config(text=tr("{n} 颗").format(n=n))
+            self.lbl_count.setText(tr("{n} 颗").format(n=len(self.sats)))
 
     def _render_tle_line(self):
-        """TLE 来源行：联网/缓存/离线三种说法，按当前状态重画。"""
-        if not self.sats:
+        n = len(self.sats)
+        if not n:
             return
-        if getattr(self, "tle_offline", False):
-            self.lbl_tle.config(text=tr("离线 · 缓存 {n} 颗 · {age}").format(
-                n=len(self.sats), age=age_label(self.tle_at)), fg="#d9a95a")
-        elif getattr(self, "tle_from_cache", False):
-            self.lbl_tle.config(text=tr("缓存 {n} 颗 · {age}").format(
-                n=len(self.sats), age=age_label(self.tle_at)), fg=DIM)
+        if self.tle_offline:
+            self.lbl_tle.setText(tr("离线 · 缓存 {n} 颗 · {age}").format(
+                n=n, age=age_label(self.tle_at)))
+            self.lbl_tle.setStyleSheet("color: #FBBF24; font-size: 12px;")
+        elif self.tle_from_cache:
+            self.lbl_tle.setText(tr("缓存 {n} 颗 · {age}").format(
+                n=n, age=age_label(self.tle_at)))
+            self.lbl_tle.setStyleSheet("color: #8B949E; font-size: 12px;")
         elif self.tle_at:
-            when = time.strftime("%m-%d %H:%M", time.localtime(self.tle_at))
-            self.lbl_tle.config(text=tr("已更新 · {n} 颗 · {when}").format(
-                n=len(self.sats), when=when), fg=ACC)
+            when = datetime.fromtimestamp(self.tle_at).strftime("%H:%M")
+            self.lbl_tle.setText(tr("已更新 · {n} 颗 · {when}").format(n=n, when=when))
+            self.lbl_tle.setStyleSheet("color: #34D399; font-size: 12px;")
         else:
-            self.lbl_tle.config(text=tr("已更新 · {n} 颗").format(n=len(self.sats)), fg=ACC)
+            self.lbl_tle.setText(tr("已更新 · {n} 颗").format(n=n))
+            self.lbl_tle.setStyleSheet("color: #34D399; font-size: 12px;")
 
     def _trans_values(self):
-        s = self.sat
-        trs = list(getattr(s, "transponders", []) or [])
-        return [f"{t.down_mhz:.4f} MHz · {tr(t.name)}" for t in trs] + [tr(CUSTOM_TRANS_LABEL)]
+        out = []
+        for t in self._trs():
+            out.append(f"{t.down_mhz:.4f} MHz · {tr(t.name)}" if hasattr(t, "down_mhz") else tr(t.label))
+        return out + [tr(CUSTOM_TRANS_LABEL)]
 
     def _rebuild_trans_values(self):
-        i = self.cb_trans.current()
-        self.cb_trans.config(values=self._trans_values())
-        if 0 <= i < len(self.cb_trans["values"]):
-            self.cb_trans.current(i)
+        if not hasattr(self, "cb_trans"):
+            return
+        idx = self.cb_trans.currentIndex()
+        vals = self._trans_values()
+        self.cb_trans.blockSignals(True)
+        self.cb_trans.clear()
+        self.cb_trans.addItems(vals)
+        if 0 <= idx < len(vals):
+            self.cb_trans.setCurrentIndex(idx)
+        elif vals:
+            self.cb_trans.setCurrentIndex(0)
+        self.cb_trans.blockSignals(False)
 
-    # --- layout -----------------------------------------------------
+    # --- UI build ---------------------------------------------------
     def build(self):
-        style = ttk.Style(self)
-        style.theme_use("clam")
-        style.configure("TCombobox", fieldbackground=INPUT_BG, background=BTN_SEC,
-                        foreground=FG, arrowcolor=FG, borderwidth=0, padding=4)
-        # clam 主题的 readonly 态走单独一套 element color：只 configure 上面那条
-        # 时输入区还是白底，配上 FG 的浅色字就是"看起来空着"。这里把 readonly /
-        # disabled 的底色和字色一起钉住。
-        style.map("TCombobox",
-                  fieldbackground=[("readonly", INPUT_BG), ("disabled", CARD)],
-                  foreground=[("readonly", FG), ("disabled", DIM)],
-                  selectbackground=[("readonly", INPUT_BG)],
-                  selectforeground=[("readonly", FG)],
-                  arrowcolor=[("readonly", FG), ("disabled", DIM)])
-        style.configure("Treeview", background=CARD, fieldbackground=CARD,
-                        foreground=FG, rowheight=28, borderwidth=0,
-                        font=("Microsoft YaHei UI", 9))
-        style.configure("Treeview.Heading", background=SIDE, foreground=DIM,
-                        borderwidth=0, font=("Microsoft YaHei UI", 9, "bold"),
-                        relief="flat")
-        style.map("Treeview.Heading", background=[("active", BTN_HOV)])
-        style.map("Treeview", background=[("selected", SEL_BG)],
-                  foreground=[("selected", FG)])
-        style.configure("TProgressbar", troughcolor=INPUT_BG, background=ACC,
-                        borderwidth=0, thickness=6)
+        root = QWidget(self)
+        root.setObjectName("rootWidget")
+        self.setCentralWidget(root)
 
-        root_wrap = tk.Frame(self, bg=BG)
-        root_wrap.pack(fill="both", expand=True)
+        outer = QVBoxLayout(root)
+        outer.setContentsMargins(12, 12, 12, 12)
+        outer.setSpacing(10)
 
-        # ---------------- topbar: title / port + badge / lang
-        topbar = tk.Frame(root_wrap, bg=SIDE, height=48,
-                          highlightthickness=1, highlightbackground=LINE)
-        topbar.pack(side="top", fill="x")
-        topbar.pack_propagate(False)
+        # ---- Top header bar ----
+        top = QFrame()
+        top.setObjectName("toolbar")
+        top_l = QHBoxLayout(top)
+        top_l.setContentsMargins(14, 8, 14, 8)
+        top_l.setSpacing(10)
 
-        _lbl_title = tk.Label(topbar, bg=SIDE, fg=FG,
-                              font=("Microsoft YaHei UI", 12, "bold"), anchor="w")
-        def _top_title():
-            _lbl_title.config(text=f"{tr(APP_NAME)}  v{APP_VERSION}")
-        _top_title()
-        self._lang_hooks.append(_top_title)
-        _lbl_title.pack(side="left", padx=(16, 8))
+        self.lbl_app = QLabel()
+        self.lbl_app.setObjectName("titleLabel")
+        self._tx(self.lbl_app, APP_NAME)
+        top_l.addWidget(self.lbl_app)
 
-        tk.Label(topbar, text="F4HWN SSTV v6.3.0 · BG0FPJ", bg=SIDE, fg=DIM,
-                 font=("Segoe UI", 9), anchor="w").pack(side="left", padx=(0, 12))
+        lbl_ver = QLabel(f"v{APP_VERSION} · BG0FPJ")
+        lbl_ver.setObjectName("badgeInfo")
+        top_l.addWidget(lbl_ver)
 
-        # 右侧：语言切换 + 串口选择 + 状态徽章
-        self.btn_lang = tk.Button(topbar, text="中" if i18n.get_language() == "zh" else "EN",
-                                  command=lambda: self.set_language(
-                                      "en" if i18n.get_language() == "zh" else "zh"),
-                                  bg=BTN_SEC, fg=FG, bd=0, padx=10, pady=4,
-                                  highlightthickness=1, highlightbackground=LINE,
-                                  activebackground=BTN_HOV, activeforeground=FG,
-                                  font=("Consolas", 9, "bold"), cursor="hand2")
-        self.btn_lang.pack(side="right", padx=(6, 14), pady=8)
+        self.lbl_tle = QLabel()
+        self.lbl_tle.setObjectName("dimLabel")
+        top_l.addWidget(self.lbl_tle)
 
-        self.lbl_port_badge = tk.Label(topbar, text="", bg=BTN_SEC, fg=DIM,
-                                       font=("Microsoft YaHei UI", 8, "bold"),
-                                       padx=8, pady=3)
-        self.lbl_port_badge.pack(side="right", padx=(4, 6), pady=10)
+        top_l.addStretch(1)
 
-        self.btn_port = tk.Button(topbar, text="端口",
-                                  command=lambda: self.reload_ports(async_scan=True),
-                                  bg=BTN_SEC, fg=FG, bd=0, padx=10, pady=4,
-                                  highlightthickness=1, highlightbackground=LINE,
-                                  activebackground=BTN_HOV, activeforeground=FG,
-                                  disabledforeground=DIM,
-                                  font=("Microsoft YaHei UI", 9), cursor="hand2")
-        self._tx(self.btn_port, "端口").pack(side="right", padx=(4, 2), pady=8)
+        self.btn_tle = QPushButton()
+        self._tx(self.btn_tle, "更新 TLE")
+        self.btn_tle.clicked.connect(lambda: self.load_group(force=True))
+        top_l.addWidget(self.btn_tle)
 
-        self.cb_port = ttk.Combobox(topbar, values=[], width=12)
-        self.cb_port.set(self.cfg.get("port") or "")
-        self.cb_port.pack(side="right", padx=(4, 4), pady=9)
+        self.btn_lang = QPushButton("中" if i18n.get_language() == "zh" else "EN")
+        self.btn_lang.setFixedWidth(44)
+        self.btn_lang.clicked.connect(
+            lambda: self.set_language("en" if i18n.get_language() == "zh" else "zh"))
+        top_l.addWidget(self.btn_lang)
 
-        wrap = tk.Frame(root_wrap, bg=BG)
-        wrap.pack(fill="both", expand=True)
+        outer.addWidget(top)
 
-        # ---------------- left: satellite list
-        left = tk.Frame(wrap, bg=SIDE, width=340,
-                        highlightthickness=1, highlightbackground=LINE)
-        left.pack(side="left", fill="y")
-        left.pack_propagate(False)
+        # ---- Main 2-column splitter ----
+        splitter = QSplitter(Qt.Horizontal)
+        splitter.setHandleWidth(8)
+        outer.addWidget(splitter, 1)
 
-        self._tx(tk.Label(left, text="卫星", bg=SIDE, fg=FG,
-                 font=("Microsoft YaHei UI", 10, "bold"), anchor="w"), "卫星").pack(fill="x", padx=12, pady=(12, 4))
+        # ==== LEFT SIDEBAR: Satellites ====
+        left = QFrame()
+        left.setObjectName("sidebar")
+        left.setMinimumWidth(285)
+        left.setMaximumWidth(390)
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(12, 12, 12, 10)
+        ll.setSpacing(8)
 
-        row_tle = tk.Frame(left, bg=SIDE)
-        row_tle.pack(fill="x", padx=10, pady=(4, 0))
+        lhdr = QHBoxLayout()
+        lbl_sat_hdr = QLabel()
+        lbl_sat_hdr.setStyleSheet("font-size: 14px; font-weight: 700; color: #F0F6FC;")
+        self._tx(lbl_sat_hdr, "卫星")
+        lhdr.addWidget(lbl_sat_hdr)
+        lhdr.addStretch(1)
+        self.lbl_count = QLabel("")
+        self.lbl_count.setObjectName("dimLabel")
+        lhdr.addWidget(self.lbl_count)
+        ll.addLayout(lhdr)
 
-        # force=True：手动点这个按钮就必须真联网刷一次，哪怕缓存里已经有 96 条
-        # （以前有缓存就直接画缓存，一次网络都没发却报"已更新"，U-P-2）。
-        self.btn_tle = tk.Button(row_tle, text="更新 TLE",
-                                 command=lambda: self.load_group(force=True),
-                                 bg=BTN_SEC, fg=FG, bd=0, padx=10, pady=4,
-                                 highlightthickness=1, highlightbackground=LINE,
-                                 activebackground=BTN_HOV, activeforeground=FG,
-                                 font=("Microsoft YaHei UI", 9), cursor="hand2")
-        self._lang_hooks.append(lambda: self.btn_tle.config(text=tr("更新 TLE")))
-        self.btn_tle.pack(side="left")
+        self.e_search = _CompatLineEdit()
+        self.e_search.setClearButtonEnabled(True)
+        def _upd_search_ph():
+            self.e_search.setPlaceholderText(tr("搜索：名字/别名/NORAD"))
+        _upd_search_ph()
+        self._lang_hooks.append(_upd_search_ph)
+        self.e_search.textChanged.connect(lambda _t: self.fill_list())
+        ll.addWidget(self.e_search)
 
-        self.lbl_tle = tk.Label(row_tle, text="", bg=SIDE, fg=DIM,
-                                font=("Microsoft YaHei UI", 8), anchor="w")
-        self.lbl_tle.pack(side="left", padx=(8, 0))
-
-        # 时区口径写在界面上：默认系统（自带政策与夏令时），可手动覆盖（U-P-19 终版）。
-        # 输入框必须带可见边框并自动聚焦——上一版跟背景同色，没人看出那是能打的框。
-        row_tz = tk.Frame(left, bg=SIDE)
-        row_tz.pack(fill="x", padx=12, pady=(6, 0))
-        self.cb_tz_mode = ttk.Combobox(row_tz, width=10, state="readonly")
-        self.cb_tz_mode.bind("<<ComboboxSelected>>", self.on_tz_mode)
-        self.cb_tz_mode.pack(side="left")
-        self.e_tz = tk.Entry(row_tz, width=7, bd=0,
-                             bg=INPUT_BG, fg=FG, insertbackground=FG,
-                             justify="center", font=("Consolas", 10),
-                             highlightthickness=1, highlightbackground=LINE,
-                             highlightcolor=ACC)
-        self.e_tz.bind("<KeyRelease>", self.on_tz_edit)
-        self.e_tz.pack(side="left", padx=(6, 0), ipady=3)
-        self.lbl_tz = tk.Label(left, text="", bg=SIDE, fg=DIM,
-                               font=("Microsoft YaHei UI", 8), anchor="w",
-                               justify="left")
-        self.lbl_tz.pack(fill="x", padx=12, pady=(2, 0))
-        self._lang_hooks.append(self._tz_row_refresh)
-        self._tz_row_refresh()
-
-        self._tx(tk.Label(left, text="搜索：名字/别名/NORAD", bg=SIDE, fg=DIM,
-                          font=("Microsoft YaHei UI", 9), anchor="w"),
-                 "搜索：名字/别名/NORAD").pack(fill="x", padx=12, pady=(10, 3))
-        self.e_search = tk.Entry(left, bg=INPUT_BG, fg=FG, bd=0,
-                                 insertbackground=FG, font=("Microsoft YaHei UI", 9),
-                                 highlightthickness=1, highlightbackground=LINE,
-                                 highlightcolor=ACC)
-        self.e_search.pack(fill="x", padx=12, ipady=5)
-        self.e_search.insert(0, "")
-        self.e_search.bind("<KeyRelease>", lambda e: self.fill_list())
-        # Esc 清空重列：搜完想回到"只看业余星"那一屏，不用一段段删字。
-        self.e_search.bind("<Escape>", lambda e: (self.e_search.delete(0, "end"),
-                                                  self.fill_list()))
-
-        sortrow = tk.Frame(left, bg=SIDE)
-        sortrow.pack(fill="x", padx=12, pady=(8, 0))
-        self.list_sort = "time"
+        sort_row = QHBoxLayout()
+        sort_row.setSpacing(6)
         self.sort_btns = {}
-        for key, txt in (("time", "过境"), ("elev", "仰角"), ("name", "名称")):
-            b = tk.Button(sortrow, text=tr(txt), bd=0, padx=8, pady=3,
-                          bg=CARD, fg=DIM, activebackground=BTN_HOV,
-                          activeforeground=FG, font=("Microsoft YaHei UI", 8),
-                          cursor="hand2",
-                          command=lambda k=key: self.set_sort(k))
-            b.pack(side="left", padx=(0, 4))
-            self._lang_hooks.append(lambda b=b, t=txt: b.config(text=tr(t)))
-            self.sort_btns[key] = b
+        for k, tk_key in (("time", "过境"), ("elev", "仰角"), ("name", "名称")):
+            b = QPushButton()
+            b.setObjectName("chipBtn")
+            self._tx(b, tk_key)
+            b.clicked.connect(lambda _c=False, key=k: self.set_sort(key))
+            sort_row.addWidget(b, 1)
+            self.sort_btns[k] = b
+        ll.addLayout(sort_row)
 
-        lb_frame = tk.Frame(left, bg=CARD, highlightthickness=1, highlightbackground=LINE)
-        lb_frame.pack(fill="both", expand=True, padx=12, pady=(8, 6))
-        style = ttk.Style()
-        style.configure("Sat.Treeview", background=CARD, fieldbackground=CARD,
-                        foreground=FG, rowheight=24, borderwidth=0,
-                        font=("Consolas", 9))
-        style.configure("Sat.Treeview.Heading", background=SIDE,
-                        foreground=DIM, borderwidth=0,
-                        font=("Microsoft YaHei UI", 8, "bold"))
-        style.map("Sat.Treeview", background=[("selected", SEL_BG)],
-                  foreground=[("selected", FG)])
-        style.layout("Sat.Treeview", [("Sat.Treeview.treearea", {"sticky": "nswe"})])
-        cols = ("name", "time", "el")
-        self.tv = ttk.Treeview(lb_frame, columns=cols, show="headings",
-                               style="Sat.Treeview", selectmode="browse")
-        for c, w, a in (("name", 196, "w"), ("time", 58, "center"),
-                        ("el", 28, "center")):
-            self.tv.heading(c, text="")
-            self.tv.column(c, width=w, anchor=a, stretch=(c == "name"))
-        sb = ttk.Scrollbar(lb_frame, orient="vertical", command=self.tv.yview)
-        self.tv.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        self.tv.pack(side="left", fill="both", expand=True)
-        self.tv.tag_configure("hot", foreground=HOT)
-        self.tv.tag_configure("dim", foreground=DIM)
-        self.tv.bind("<<TreeviewSelect>>", self.on_pick)
-        self.tv.bind("<Double-Button-1>", lambda e: self.toggle_fav())
-        self.set_sort("time")
+        self.sat_table = QTableWidget(0, 2)
+        self.sat_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.sat_table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.sat_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.sat_table.setAlternatingRowColors(True)
+        self.sat_table.verticalHeader().setVisible(False)
+        self.sat_table.horizontalHeader().setVisible(False)
+        self.sat_table.setShowGrid(False)
+        self.sat_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.sat_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.sat_table.itemSelectionChanged.connect(self.on_pick)
+        ll.addWidget(self.sat_table, 1)
 
-        rowf = tk.Frame(left, bg=SIDE)
-        rowf.pack(fill="x", padx=12, pady=(0, 12))
-        self._tx(tk.Button(rowf, text="★ 收藏", command=self.toggle_fav,
-                  bg=BTN_SEC, fg=HOT, bd=0, padx=10, pady=4,
-                  highlightthickness=1, highlightbackground=LINE,
-                  activebackground=BTN_HOV, activeforeground=HOT,
-                  font=("Microsoft YaHei UI", 9), cursor="hand2"), "★ 收藏").pack(side="left")
-        self.lbl_count = tk.Label(rowf, text="", bg=SIDE, fg=DIM,
-                                  font=("Consolas", 8))
-        self.lbl_count.pack(side="right")
+        lbl_credit = QLabel()
+        lbl_credit.setObjectName("dimLabel")
+        lbl_credit.setWordWrap(True)
+        def _upd_credit():
+            lbl_credit.setText(tr("{app} v{v}\nF4HWN SSTV v6.3.0 · BG0FPJ").format(
+                app=tr(APP_NAME), v=APP_VERSION))
+        _upd_credit()
+        self._lang_hooks.append(_upd_credit)
+        ll.addWidget(lbl_credit)
 
-        # ---------------- right: content
-        right = tk.Frame(wrap, bg=BG)
-        right.pack(side="left", fill="both", expand=True)
+        splitter.addWidget(left)
 
-        # card
-        card = tk.Frame(right, bg=CARD, highlightthickness=1, highlightbackground=LINE)
-        card.pack(fill="x", padx=16, pady=(14, 8))
+        # ==== RIGHT WORKSPACE ====
+        right_w = QWidget()
+        rl = QVBoxLayout(right_w)
+        rl.setContentsMargins(0, 0, 0, 0)
+        rl.setSpacing(10)
 
-        info = tk.Frame(card, bg=CARD)
-        info.pack(side="left", fill="both", expand=True, padx=14, pady=10)
+        # -- 1. Satellite Card --
+        card = QFrame()
+        card.setObjectName("card")
+        cl = QHBoxLayout(card)
+        cl.setContentsMargins(14, 12, 14, 12)
+        cl.setSpacing(14)
 
-        r1 = tk.Frame(info, bg=CARD)
-        r1.pack(fill="x")
-        self.lbl_name = tk.Label(r1, text="", bg=CARD, fg=FG,
-                                 font=("Microsoft YaHei UI", 11, "bold"), anchor="w")
-        self.lbl_name.pack(side="left")
-        self.lbl_norad = tk.Label(r1, text="", bg=CARD, fg=DIM,
-                                  font=("Consolas", 9), anchor="e")
-        self.lbl_norad.pack(side="right")
+        self.lbl_pic = QLabel()
+        self.lbl_pic.setFixedSize(92, 92)
+        self.lbl_pic.setAlignment(Qt.AlignCenter)
+        self.lbl_pic.setStyleSheet(
+            "background-color: #0B1018; border: 1px solid #263042; border-radius: 10px; color: #475569; font-weight: 700;")
+        cl.addWidget(self.lbl_pic, 0, Qt.AlignTop)
 
-        r2 = tk.Frame(info, bg=CARD)
-        r2.pack(fill="x", pady=(2, 0))
-        self.lbl_freq = tk.Label(r2, text="—", bg=CARD, fg=ACC,
-                                 font=("Consolas", 22, "bold"), anchor="w")
-        self.lbl_freq.pack(side="left")
-        self.lbl_tone = tk.Label(r2, text="", bg=CARD, fg=HOT,
-                                 font=("Consolas", 10), anchor="w")
-        self.lbl_tone.pack(side="left", padx=(12, 0), pady=(8, 0))
-        self.lbl_mode = tk.Label(r2, text="", bg=CARD, fg=DIM,
-                                 font=("Consolas", 10), anchor="w")
-        self.lbl_mode.pack(side="left", padx=(10, 0), pady=(8, 0))
+        info_col = QVBoxLayout()
+        info_col.setSpacing(5)
 
-        # 同一颗星有好几条频点（ISS：中继 / SSTV / 语音 / APRS）。表里写哪条
-        # 由这里选，默认第 0 条（中继），界面上的大字也跟着换 —— 否则操作员
-        # 想写 SSTV，写进去的还是 437.800，屏幕上还看不出来。
-        r2b = tk.Frame(info, bg=CARD)
-        r2b.pack(fill="x", pady=(0, 2))
-        self._tx(tk.Label(r2b, text="转发器", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 8)), "转发器").pack(side="left")
-        self.cb_trans = ttk.Combobox(r2b, values=[], state="readonly", width=32)
-        self.cb_trans.pack(side="left", padx=(6, 0))
-        self.cb_trans.bind("<<ComboboxSelected>>", self.on_trans_change)
+        r0 = QHBoxLayout()
+        r0.setSpacing(8)
+        self.lbl_name = QLabel("—")
+        self.lbl_name.setObjectName("satNameLabel")
+        r0.addWidget(self.lbl_name)
+        self.lbl_norad = QLabel("")
+        self.lbl_norad.setObjectName("badgeInfo")
+        r0.addWidget(self.lbl_norad)
+        self.lbl_mode = QLabel("")
+        self.lbl_mode.setObjectName("badgeWarn")
+        r0.addWidget(self.lbl_mode)
+        r0.addStretch(1)
+        self.btn_fav = QPushButton()
+        self._tx(self.btn_fav, "★ 收藏")
+        self.btn_fav.clicked.connect(self.toggle_fav)
+        r0.addWidget(self.btn_fav)
+        info_col.addLayout(r0)
 
-        # 「自定义…」的两个输入框。默认不显示（pack_forget），选中下拉最后
-        # 一项时才露出来：标称频率 = AOS 那一刻的频率，不是当前频率，所以
-        # 文案里把"标称"写死，免得有人拿屏幕上的实时读数往里填。
-        self.frm_custom = tk.Frame(info, bg=CARD)
-        self._tx(tk.Label(self.frm_custom, text="下行 MHz（标称）", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 8)), "下行 MHz（标称）").pack(side="left")
-        self.ent_custom_down = tk.Entry(self.frm_custom, width=11, bg=INPUT_BG, fg=ACC,
-                                        bd=0, insertbackground=FG, justify="center",
-                                        font=("Consolas", 9), highlightthickness=1,
-                                        highlightbackground=LINE, highlightcolor=ACC)
-        self.ent_custom_down.pack(side="left", padx=(4, 12), ipady=3)
-        self._tx(tk.Label(self.frm_custom, text="上行 MHz（空=仅接收）", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 8)), "上行 MHz（空=仅接收）").pack(side="left")
-        self.ent_custom_up = tk.Entry(self.frm_custom, width=11, bg=INPUT_BG, fg=FG,
-                                      bd=0, insertbackground=FG, justify="center",
-                                      font=("Consolas", 9), highlightthickness=1,
-                                      highlightbackground=LINE, highlightcolor=ACC)
-        self.ent_custom_up.pack(side="left", padx=(4, 12), ipady=3)
-        self._tx(tk.Label(self.frm_custom, text="AOS 时刻的值", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 8)), "AOS 时刻的值").pack(side="left")
-        for _e in (self.ent_custom_down, self.ent_custom_up):
-            _e.bind("<KeyRelease>", lambda ev: self.recalc())
+        r1 = QHBoxLayout()
+        r1.setSpacing(12)
+        self.lbl_freq = QLabel("—")
+        self.lbl_freq.setObjectName("freqBigLabel")
+        r1.addWidget(self.lbl_freq)
+        self.lbl_tone = QLabel("")
+        self.lbl_tone.setObjectName("monoLabel")
+        r1.addWidget(self.lbl_tone)
+        r1.addStretch(1)
+        info_col.addLayout(r1)
 
-        r3 = tk.Frame(info, bg=CARD)
-        r3.pack(fill="x")
-        self.lbl_extra = tk.Label(r3, text="", bg=CARD, fg=DIM,
-                                  font=("Consolas", 9), anchor="w")
-        self.lbl_extra.pack(side="left")
+        r2 = QHBoxLayout()
+        r2.setSpacing(8)
+        lbl_tr = QLabel()
+        lbl_tr.setObjectName("dimLabel")
+        self._tx(lbl_tr, "转发器")
+        r2.addWidget(lbl_tr)
+        self.cb_trans = QComboBox()
+        self.cb_trans.setMinimumWidth(260)
+        self.cb_trans.currentIndexChanged.connect(self.on_trans_change)
+        r2.addWidget(self.cb_trans)
+        self.lbl_extra = QLabel("")
+        self.lbl_extra.setObjectName("monoLabel")
+        r2.addWidget(self.lbl_extra, 1)
+        info_col.addLayout(r2)
 
-        self.lbl_blurb = tk.Label(info, text="", bg=CARD, fg=DIM, justify="left",
-                                  anchor="nw", wraplength=640,
-                                  font=("Microsoft YaHei UI", 9))
-        self.lbl_blurb.pack(fill="x", expand=False, pady=(3, 0))
+        # Custom frequency row (hidden unless Custom selected or unknown sat)
+        self.frm_custom = QWidget()
+        fc = QHBoxLayout(self.frm_custom)
+        fc.setContentsMargins(0, 2, 0, 2)
+        fc.setSpacing(8)
+        lbl_cd = QLabel()
+        lbl_cd.setObjectName("dimLabel")
+        self._tx(lbl_cd, "下行 MHz（标称）")
+        fc.addWidget(lbl_cd)
+        self.ent_custom_down = _CompatLineEdit()
+        self.ent_custom_down.setFixedWidth(115)
+        self.ent_custom_down.returnPressed.connect(self._on_custom_commit)
+        self.ent_custom_down.editingFinished.connect(self._on_custom_commit)
+        fc.addWidget(self.ent_custom_down)
 
-        # bottom bars: pack(side="bottom") BEFORE mid/det so expand=True never squeezes them out
-        line2_card = tk.Frame(right, bg=CARD, highlightthickness=1, highlightbackground=LINE)
-        line2_card.pack(side="bottom", fill="x", padx=16, pady=(0, 16))
+        lbl_cu = QLabel()
+        lbl_cu.setObjectName("dimLabel")
+        self._tx(lbl_cu, "上行 MHz（空=仅接收）")
+        fc.addWidget(lbl_cu)
+        self.ent_custom_up = _CompatLineEdit()
+        self.ent_custom_up.setFixedWidth(115)
+        self.ent_custom_up.returnPressed.connect(self._on_custom_commit)
+        self.ent_custom_up.editingFinished.connect(self._on_custom_commit)
+        fc.addWidget(self.ent_custom_up)
+        fc.addStretch(1)
+        self.frm_custom.setVisible(False)
+        info_col.addWidget(self.frm_custom)
 
-        bot_card = tk.Frame(right, bg=CARD, highlightthickness=1, highlightbackground=LINE)
-        bot_card.pack(side="bottom", fill="x", padx=16, pady=(0, 8))
+        self.lbl_blurb = QLabel("")
+        self.lbl_blurb.setObjectName("dimLabel")
+        self.lbl_blurb.setWordWrap(True)
+        self.lbl_blurb.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        self.lbl_blurb.setMinimumHeight(48)
+        self.lbl_blurb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        info_col.addWidget(self.lbl_blurb)
 
-        # passes table card
-        mid = tk.Frame(right, bg=CARD, highlightthickness=1, highlightbackground=LINE)
-        mid.pack(fill="both", expand=True, padx=16, pady=(0, 8))
+        cl.addLayout(info_col, 1)
+        rl.addWidget(card)
 
-        fbar = tk.Frame(mid, bg=CARD)
-        fbar.pack(fill="x", padx=12, pady=(10, 6))
-        self._tx(tk.Label(fbar, text="筛选", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 8, "bold")), "筛选").pack(side="left", padx=(0, 8))
-        self.el_filter = 0.0
-        self.only_checked = False
+        # -- 2. Ground station & calc parameters strip --
+        pbar = QFrame()
+        pbar.setObjectName("card")
+        pl = QHBoxLayout(pbar)
+        pl.setContentsMargins(12, 8, 12, 8)
+        pl.setSpacing(8)
+
+        def _add_param(key, val, width):
+            lb = QLabel()
+            lb.setObjectName("dimLabel")
+            self._tx(lb, key)
+            pl.addWidget(lb)
+            ed = _CompatLineEdit(str(val))
+            ed.setFixedWidth(width)
+            ed.returnPressed.connect(self.recalc)
+            pl.addWidget(ed)
+            return ed
+
+        self.e_lat = _add_param("纬度", self.cfg.get("lat", ""), 74)
+        self.e_lon = _add_param("经度", self.cfg.get("lon", ""), 80)
+        self.e_days = _add_param("天数", self.cfg.get("days", 3), 40)
+        self.e_el = _add_param("仰角°", self.cfg.get("min_el", 10.0), 44)
+        self.e_step = _add_param("间隔s", self.cfg.get("step", 10.0), 44)
+
+        self.btn_calc = QPushButton()
+        self.btn_calc.setObjectName("accentBtn")
+        self._tx(self.btn_calc, "计算")
+        self.btn_calc.clicked.connect(self.recalc)
+        pl.addWidget(self.btn_calc)
+
+        pl.addSpacing(4)
+        self.cb_tz_mode = QComboBox()
+        self.cb_tz_mode.setMinimumWidth(136)
+        self.cb_tz_mode.currentIndexChanged.connect(self.on_tz_mode)
+        pl.addWidget(self.cb_tz_mode)
+
+        self.e_tz = _CompatLineEdit(str(self.cfg.get("tz", "")))
+        self.e_tz.setFixedWidth(48)
+        self.e_tz.editingFinished.connect(self.on_tz_edit)
+        pl.addWidget(self.e_tz)
+
+        self.lbl_tz = QLabel("")
+        self.lbl_tz.setObjectName("dimLabel")
+        pl.addWidget(self.lbl_tz, 1)
+        rl.addWidget(pbar)
+
+        # -- 3. Middle area: Pass table (top) + Instrument panel (bottom) --
+        vsplit = QSplitter(Qt.Vertical)
+        vsplit.setHandleWidth(8)
+        rl.addWidget(vsplit, 1)
+
+        # Pass list panel
+        pass_card = QFrame()
+        pass_card.setObjectName("card")
+        pcl = QVBoxLayout(pass_card)
+        pcl.setContentsMargins(12, 10, 12, 10)
+        pcl.setSpacing(8)
+
+        frow = QHBoxLayout()
+        frow.setSpacing(6)
+        lbl_flt = QLabel()
+        lbl_flt.setObjectName("dimLabel")
+        self._tx(lbl_flt, "筛选")
+        frow.addWidget(lbl_flt)
+
         self.fbtns = {}
-        for val, txt in ((0.0, "全部"), (20.0, "≥20°"), (40.0, "≥40°"),
-                         (60.0, "≥60°")):
-            b = tk.Button(fbar, text=tr(txt), bd=0, padx=10, pady=3,
-                          bg=BTN_SEC, fg=DIM, activebackground=BTN_HOV,
-                          activeforeground=FG, font=("Microsoft YaHei UI", 8),
-                          cursor="hand2",
-                          command=lambda v=val: self.set_filter(v))
-            b.pack(side="left", padx=(0, 4))
-            self._lang_hooks.append(lambda b=b, t=txt: b.config(text=tr(t)))
+        for val, key in ((0, "全部"), (30, "30°+"), (60, "60°+")):
+            b = QPushButton()
+            b.setObjectName("chipBtn")
+            if val == 0:
+                self._tx(b, key)
+            else:
+                b.setText(key)
+            b.clicked.connect(lambda _c=False, v=val: self.set_filter(v))
+            frow.addWidget(b)
             self.fbtns[val] = b
-        self.btn_checked = tk.Button(fbar, text="只看勾选", bd=0, padx=10, pady=3,
-                                     bg=BTN_SEC, fg=DIM, activebackground=BTN_HOV,
-                                     activeforeground=FG,
-                                     font=("Microsoft YaHei UI", 8), cursor="hand2",
-                                     command=self.toggle_only_checked)
-        self._lang_hooks.append(lambda: self.btn_checked.config(text=tr("只看勾选")))
-        self.btn_checked.pack(side="left", padx=(8, 0))
-        self.set_filter(0.0, redraw=False)
 
-        cols = ("date", "up", "down", "dur", "el", "az")
-        heads = [("date", "日期", 88, "date"), ("up", "开始", 76, "time"),
-                 ("down", "结束", 76, "down"), ("dur", "时长", 68, "dur"),
-                 ("el", "最高仰角", 96, "el"), ("az", "方位", 64, "az")]
-        self.tree = ttk.Treeview(mid, columns=cols, show="headings", height=7)
-        for c, t, w, k in heads:
-            self.tree.heading(c, text=tr(t), command=lambda k=k: self.sort_by(k))
-            # stretch=False: with 6 columns ttk spreads the spare width evenly,
-            # which used to shove 最高仰角 / 方位 past the right edge of the
-            # window on a 1536 px desktop.
-            self.tree.column(c, width=w, minwidth=w - 20, anchor="w",
-                             stretch=False)
-        self.tree.tag_configure("hot", foreground=HOT)
-        self.tree.tag_configure("picked", background=SEL_BG)
-        self.tree.pack(fill="both", expand=True, padx=12)
-        self.tree.bind("<<TreeviewSelect>>", self.on_row)
-        self.tree.bind("<Button-1>", self.on_click)
+        self.btn_checked = QPushButton()
+        self.btn_checked.setObjectName("chipBtn")
+        self._tx(self.btn_checked, "只看勾选")
+        self.btn_checked.clicked.connect(self.toggle_only_checked)
+        frow.addWidget(self.btn_checked)
 
-        self.lbl_hint = tk.Label(
-            mid, text="点表头排序",
-            bg=CARD, fg=DIM, anchor="w", font=("Microsoft YaHei UI", 8))
-        self._lang_hooks.append(lambda: self.lbl_hint.config(text=tr("点表头排序")))
-        self.lbl_hint.pack(fill="x", padx=12, pady=(4, 8))
+        frow.addStretch(1)
+        lbl_hint = QLabel()
+        lbl_hint.setObjectName("dimLabel")
+        self._tx(lbl_hint, "点表头排序")
+        frow.addWidget(lbl_hint)
+        pcl.addLayout(frow)
 
-        # detail
-        det = tk.Frame(right, bg=CARD, highlightthickness=1, highlightbackground=LINE)
-        det.pack(fill="x", padx=16, pady=(0, 8))
+        self.pass_table = QTableWidget(0, 7)
+        self.pass_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.pass_table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.pass_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.pass_table.setAlternatingRowColors(True)
+        self.pass_table.verticalHeader().setVisible(False)
+        self.pass_table.setShowGrid(False)
+        hdr = self.pass_table.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.Fixed)
+        self.pass_table.setColumnWidth(0, 36)
+        for col in range(1, 7):
+            hdr.setSectionResizeMode(col, QHeaderView.Stretch)
+        hdr.sectionClicked.connect(self._on_header_click)
+        self.pass_table.cellClicked.connect(self._on_pass_cell_click)
+        self.pass_table.itemSelectionChanged.connect(self.on_row)
+        pcl.addWidget(self.pass_table, 1)
 
-        self.detail = tk.Text(det, height=10, bg=CARD, fg=FG, bd=0,
-                              highlightthickness=0, wrap="none",
-                              font=("Consolas", 11), padx=12, pady=10,
-                              insertbackground=CARD)
-        self.detail.pack(fill="x")
-        self.detail.tag_configure("k", foreground=DIM)
-        self.detail.tag_configure("v", foreground=FG)
-        self.detail.tag_configure("h", foreground=ACC)
-        self.detail.tag_configure("o", foreground=HOT)
-        self.detail.config(state="disabled")
+        vsplit.addWidget(pass_card)
 
-        # params card
-        bot = tk.Frame(bot_card, bg=CARD)
-        bot.pack(fill="x", padx=12, pady=10)
+        # Instrument & detail panel (3 sub-cards: Polar Sky | Doppler Curve | Pass Metrics)
+        inst_card = QFrame()
+        inst_card.setObjectName("card")
+        il = QHBoxLayout(inst_card)
+        il.setContentsMargins(12, 10, 12, 10)
+        il.setSpacing(12)
 
-        self._tx(tk.Label(bot, text="纬度", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 9)), "纬度").pack(side="left")
-        self.e_lat = self.entry(bot, str(self.cfg["lat"]), 8)
-        self._tx(tk.Label(bot, text="经度", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 9)), "经度").pack(side="left")
-        self.e_lon = self.entry(bot, str(self.cfg["lon"]), 8)
+        self.polar = PolarSkyWidget()
+        self.polar.setFixedWidth(196)
+        il.addWidget(self.polar)
 
-        self._tx(tk.Label(bot, text="天数", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 9)), "天数").pack(side="left", padx=(8, 0))
-        self.e_days = self.entry(bot, str(self.cfg["days"]), 4)
-        self._tx(tk.Label(bot, text="仰角°", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 9)), "仰角°").pack(side="left")
-        self.e_el = self.entry(bot, str(self.cfg["min_el"]), 4)
-        self._tx(tk.Label(bot, text="间隔s", bg=CARD, fg=DIM,
-                 font=("Microsoft YaHei UI", 9)), "间隔s").pack(side="left")
-        self.e_step = self.entry(bot, str(self.cfg["step"]), 4)
+        self.curve = DopplerCurveWidget()
+        il.addWidget(self.curve, 5)
 
-        self.btn_calc = tk.Button(bot, text="计算", command=self.recalc,
-                                  bg=ACC, fg="#FFFFFF", bd=0, padx=14, pady=5,
-                                  activebackground="#2563EB", activeforeground="#FFFFFF",
-                                  disabledforeground=DIM,
-                                  font=("Microsoft YaHei UI", 9, "bold"),
-                                  cursor="hand2")
-        self._tx(self.btn_calc, "计算").pack(side="right", padx=(6, 0))
-        line2 = tk.Frame(line2_card, bg=CARD)
-        line2.pack(fill="x", padx=12, pady=12)
+        det_box = QFrame()
+        det_box.setObjectName("subCard")
+        dl = QVBoxLayout(det_box)
+        dl.setContentsMargins(8, 6, 8, 6)
+        det_scroll = QScrollArea()
+        det_scroll.setWidgetResizable(True)
+        det_scroll.setFrameShape(QFrame.NoFrame)
+        det_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.lbl_detail = QLabel("")
+        self.lbl_detail.setObjectName("monoLabel")
+        self.lbl_detail.setStyleSheet("font-family: 'Cascadia Mono','Consolas',monospace; font-size: 11.5px; color: #C9D1D9; background: transparent;")
+        self.lbl_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_detail.setWordWrap(True)
+        self.lbl_detail.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        det_scroll.setWidget(self.lbl_detail)
+        dl.addWidget(det_scroll, 1)
+        il.addWidget(det_box, 5)
 
-        # 顺序改了：「加入待写 / 清空」是一组，中间隔一条竖线再把「写入电台」
-        # 放到最右边。以前两个按钮紧挨着，手一滑点到大绿按钮就直接擦 8+ 个
-        # 扇区（U-P-12）；现在点下去还会先弹二次确认。
-        self.btn_queue = tk.Button(line2, text="＋ 待写", command=self.queue_add,
-                                   bg=BTN_SEC, fg=FG, bd=0, padx=12, pady=5,
-                                   highlightthickness=1, highlightbackground=LINE,
-                                   activebackground=BTN_HOV, activeforeground=FG,
-                                   font=("Microsoft YaHei UI", 9), cursor="hand2")
-        self._lang_hooks.append(lambda: self.btn_queue.config(text=tr("＋ 待写")))
-        self.btn_queue.pack(side="left", padx=(0, 6))
+        vsplit.addWidget(inst_card)
+        vsplit.setSizes([280, 255])
 
-        self.btn_qclear = tk.Button(line2, text="清空", command=self.queue_clear,
-                                    bg=BTN_SEC, fg=ERR, bd=0, padx=10, pady=5,
-                                    highlightthickness=1, highlightbackground=LINE,
-                                    activebackground=BTN_HOV, activeforeground=ERR,
-                                    font=("Microsoft YaHei UI", 9), cursor="hand2")
-        self._lang_hooks.append(lambda: self.btn_qclear.config(text=tr("清空")))
-        self.btn_qclear.pack(side="left")
+        # -- 4. Bottom Radio Write & Queue Control Bar --
+        bot = QFrame()
+        bot.setObjectName("bottomBar")
+        bl = QVBoxLayout(bot)
+        bl.setContentsMargins(12, 8, 12, 8)
+        bl.setSpacing(6)
 
-        tk.Frame(line2, bg=LINE, width=1, height=24).pack(side="left", padx=14)
+        row_ctrl = QHBoxLayout()
+        row_ctrl.setSpacing(8)
 
-        # 表区在原厂镜像上切在语音包中间，第一次装表必然撞上固件的防呆。
-        # 这个勾选框就是"我明确知道要清掉那块地"的唯一入口：默认不勾，
-        # 勾了才允许发 0x0776 借额度。放在按钮左边，不与按钮连点。
-        self.var_unlock = tk.BooleanVar(value=False)
-        self.chk_unlock = tk.Checkbutton(
-            line2, text="允许擦除表区", variable=self.var_unlock,
-            bg=CARD, fg=WARN, selectcolor=INPUT_BG, bd=0, highlightthickness=0,
-            activebackground=CARD, activeforeground=WARN,
-            font=("Microsoft YaHei UI", 9))
-        self._lang_hooks.append(lambda: self.chk_unlock.config(text=tr("允许擦除表区")))
-        self.chk_unlock.pack(side="left", padx=(0, 6))
+        self.btn_port = QPushButton()
+        self._tx(self.btn_port, "端口")
+        self.btn_port.clicked.connect(lambda: self.reload_ports(async_scan=True))
+        row_ctrl.addWidget(self.btn_port)
 
-        self.btn_write = tk.Button(line2, text="写入电台", command=self.write_radio,
-                                   bg=ACC, fg="#FFFFFF", bd=0, padx=20, pady=6,
-                                   font=("Microsoft YaHei UI", 10, "bold"),
-                                   activebackground="#2563EB", activeforeground="#FFFFFF",
-                                   disabledforeground=DIM, cursor="hand2")
-        self._lang_hooks.append(lambda: self.btn_write.config(text=tr("写入电台")))
-        self.btn_write.pack(side="left", padx=(6, 12))
+        self.cb_port = QComboBox()
+        self.cb_port.setEditable(True)
+        self.cb_port.setFixedWidth(104)
+        row_ctrl.addWidget(self.cb_port)
 
-        self.prog = ttk.Progressbar(line2, length=160, mode="determinate")
-        self.prog.pack(side="left", padx=6)
+        self._port_count = 0
+        self.lbl_port_badge = QLabel()
+        self.lbl_port_badge.setObjectName("badgeErr")
+        self._render_port_badge()
+        row_ctrl.addWidget(self.lbl_port_badge)
 
-        self.lbl_status = tk.Label(line2, text="", bg=CARD, fg=DIM,
-                                   font=("Microsoft YaHei UI", 9), anchor="w")
-        self.lbl_status.pack(side="left", fill="x", expand=True, padx=(10, 0))
+        row_ctrl.addSpacing(6)
+        self.btn_qadd = QPushButton()
+        self._tx(self.btn_qadd, "＋ 待写")
+        self.btn_qadd.clicked.connect(self.queue_add)
+        row_ctrl.addWidget(self.btn_qadd)
 
-        # 启动时界面就是英文（cfg 里存着 lang=en）的话，上面"创建时先写中文、
-        # 钩子负责切换时重画"的那批控件必须当场补画一遍，否则按钮保持中文。
-        for fn in self._lang_hooks:
-            fn()
+        self.btn_qclr = QPushButton()
+        self._tx(self.btn_qclr, "清空")
+        self.btn_qclr.clicked.connect(self.queue_clear)
+        row_ctrl.addWidget(self.btn_qclr)
 
-        self.bind("<Configure>", self._on_resize)
+        self.chk_unlock = QCheckBox()
+        self._tx(self.chk_unlock, "允许擦除表区")
+        row_ctrl.addWidget(self.chk_unlock)
 
-    def _on_resize(self, ev):
-        """Rewrap the description to the window width.
+        row_ctrl.addStretch(1)
 
-        It used to be pinned at 640 px, so on a narrow window the right-hand
-        frames were laid out wider than the screen and the last table column
-        ended up off-screen."""
-        if ev.widget is not self:
-            return
-        w = max(360, ev.width - 720)
-        if getattr(self, "_wrap_last", 0) == w:
-            return
-        self._wrap_last = w
-        self.lbl_blurb.configure(wraplength=w)
+        self.lbl_status = QLabel("")
+        self.lbl_status.setObjectName("dimLabel")
+        row_ctrl.addWidget(self.lbl_status)
 
-    def entry(self, parent, value, width):
-        e = tk.Entry(parent, width=width, bg=INPUT_BG, fg=FG, bd=0,
-                     insertbackground=FG, justify="center",
-                     font=("Consolas", 9), highlightthickness=1,
-                     highlightbackground=LINE, highlightcolor=ACC)
-        e.insert(0, value)
-        e.pack(side="left", padx=(4, 10), ipady=4)
-        return e
+        self.btn_write = QPushButton()
+        self.btn_write.setObjectName("primaryBtn")
+        self._tx(self.btn_write, "写入电台")
+        self.btn_write.clicked.connect(self.write_radio)
+        row_ctrl.addWidget(self.btn_write)
+
+        bl.addLayout(row_ctrl)
+
+        self.prog = QProgressBar()
+        self.prog.setRange(0, 100)
+        self.prog.setValue(0)
+        self.prog.setTextVisible(False)
+        self.prog.setFixedHeight(6)
+        bl.addWidget(self.prog)
+
+        rl.addWidget(bot)
+        splitter.addWidget(right_w)
+        splitter.setSizes([310, 1010])
+
+        self._tz_row_refresh()
+        self._style_sort_chips()
+        self._style_filter_chips()
+
+    def _style_sort_chips(self):
+        for k, b in self.sort_btns.items():
+            b.setProperty("active", k == self.list_sort)
+            b.style().unpolish(b)
+            b.style().polish(b)
+
+    def _style_filter_chips(self):
+        for v, b in self.fbtns.items():
+            b.setProperty("active", v == self.el_filter)
+            b.style().unpolish(b)
+            b.style().polish(b)
+        self.btn_checked.setProperty("active", self.only_checked)
+        self.btn_checked.style().unpolish(self.btn_checked)
+        self.btn_checked.style().polish(self.btn_checked)
 
     def _set_status(self, text, level="info"):
-        colors = {"info": DIM, "warn": WARN, "error": ERR, "ok": OK}
-        self.lbl_status.config(text=text, fg=colors.get(level, DIM))
+        colors = {"info": "#94A3B8", "ok": "#34D399", "warn": "#FBBF24", "error": "#F87171"}
+        self.lbl_status.setText(text)
+        self.lbl_status.setStyleSheet(f"color: {colors.get(level, '#94A3B8')}; font-weight: 600;")
 
     def _set_busy(self, busy):
         self.busy = busy
-        st = "disabled" if busy else "normal"
-        for b in (self.btn_write, self.btn_queue, self.btn_qclear, self.btn_calc):
-            try:
-                b.config(state=st)
-            except Exception:
-                pass
+        self._busy_radio = busy
+        for w in (self.btn_write, self.btn_calc, self.btn_tle, self.btn_qadd, self.btn_qclr, self.btn_port):
+            w.setEnabled(not busy)
 
+    # --- serial ports -----------------------------------------------
     def ports(self):
         if not HAVE_SERIAL:
             return []
         return [p.device for p in list_ports.comports()]
 
     def _apply_ports(self, plist):
-        self.cb_port["values"] = plist
-        cur = self.cb_port.get().strip()
+        cur = self.cb_port.currentText().strip()
         pref = (self.cfg.get("port") or "").strip()
+        self.cb_port.blockSignals(True)
+        self.cb_port.clear()
+        self.cb_port.addItems(plist)
+        target = ""
         if cur and cur in plist:
-            pass
+            target = cur
         elif pref and pref in plist:
-            self.cb_port.set(pref)
+            target = pref
         elif "COM7" in plist:
-            self.cb_port.set("COM7")
-        elif plist and not cur:
-            self.cb_port.set(plist[0])
-        if hasattr(self, "lbl_port_badge"):
-            if plist:
-                self.lbl_port_badge.config(
-                    text=tr("串口就绪 ({n})").format(n=len(plist)),
-                    bg="#132A24", fg=OK)
-            else:
-                self.lbl_port_badge.config(
-                    text=tr("未检测到串口"),
-                    bg="#2B1D21", fg=ERR)
-        sel = self.cb_port.get().strip()
-        if sel and sel in plist and getattr(self, "_auto_clock_port", None) != sel:
+            target = "COM7"
+        elif plist:
+            target = plist[0]
+        if target:
+            self.cb_port.setCurrentText(target)
+        self.cb_port.blockSignals(False)
+
+        self._port_count = len(plist)
+        self._render_port_badge()
+
+        sel = self.cb_port.currentText().strip()
+        if sel and sel in plist and self._auto_clock_port != sel:
             self._auto_clock_port = sel
             self._auto_sync_clock(sel)
+
+    def _render_port_badge(self):
+        if not hasattr(self, "lbl_port_badge"):
+            return
+        n = getattr(self, "_port_count", 0)
+        if n > 0:
+            self.lbl_port_badge.setObjectName("badgeOk")
+            self.lbl_port_badge.setText(tr("串口就绪 ({n})").format(n=n))
+        else:
+            self.lbl_port_badge.setObjectName("badgeErr")
+            self.lbl_port_badge.setText(tr("未检测到串口"))
+        self.lbl_port_badge.style().unpolish(self.lbl_port_badge)
+        self.lbl_port_badge.style().polish(self.lbl_port_badge)
 
     def _auto_sync_clock(self, port):
         if getattr(self, "_busy_radio", False):
@@ -1708,33 +1765,15 @@ class Tool(tk.Tk):
             self._apply_ports(self.ports())
             return
         def work():
-            plist = self.ports()
-            try:
-                self.after(0, lambda: self._apply_ports(plist))
-            except (tk.TclError, RuntimeError):
-                pass
+            self._bridge.ports_ready.emit(self.ports())
         threading.Thread(target=work, daemon=True).start()
 
-    # --- satellite list ---------------------------------------------
-
+    # --- satellite list & TLE ---------------------------------------
     def _tle_for(self, norad):
-        """TLE for one extra satellite - never blocks on the network.
-
-        Order: disk cache (generous TTL, offline must still work), then the
-        in-memory bulk file which is already downloaded for the group request.
-        A per-satellite HTTP request here used to cost ~8 s each and made the
-        whole list look stuck while celestrak was down.
-        """
         cache = self._tle_cache()
         hit = cache.get(str(norad))
         if hit and len(hit) >= 3:
-            # 缓存可能是 refresh_tle.py 写的 3 字段，也可能是本文件写的 4 字段
-            # （第 4 个是抓取时间）。老代码直接取 hit[3]，三字段时 IndexError，
-            # 结果整条"走本地缓存"的快速路径必崩，联网成功后也一直显示离线。
             stamp = tle_stamp(hit) or cache_file_time()
-            # 老化判定以前是 `fresh or ... or not stamp`，三字段缓存 stamp 恒 0，
-            # 于是 "not stamp" 永远为真 → 判定彻底失效，过期元素也照用（报告 第六部分·回归项 1 / U-P-3）。
-            # 现在按 epoch 真判 14 天。
             fresh = bool(stamp) and (time.time() - stamp < 600)
             if fresh or self.tle_offline:
                 return hit[0], hit[1], hit[2]
@@ -1744,8 +1783,7 @@ class Tool(tk.Tk):
             if got:
                 name, l1, l2 = got
                 cache[str(norad)] = [name, l1, l2, time.time()]
-                with open(os.path.join(BASE, "tle_cache.json"), "w",
-                          encoding="utf-8") as f:
+                with open(os.path.join(BASE, "tle_cache.json"), "w", encoding="utf-8") as f:
                     json.dump(cache, f, ensure_ascii=False, indent=1)
                 return name, l1, l2
         except Exception:
@@ -1771,32 +1809,20 @@ class Tool(tk.Tk):
         return merged
 
     def load_group(self, force=False):
-        """载入业余卫星表。
-
-        force=True 用于「更新 TLE」按钮：手动点了就必须真联网刷一次，不再被
-        "缓存里已有 ≥50 条" 的快速路径短路（以前点下去一次 HTTP 都没发，界面上
-        却写"已更新"，U-P-2）。启动时的自动载入仍然走缓存优先，避免无网时
-        等 celestrak 超时。
-        """
-        self.lbl_count.config(text=tr("载入…"))
-        self.btn_tle.config(state="disabled")
-        self.lbl_tle.config(text=tr("联网刷新 TLE…") if force else tr("载入 TLE…"), fg=DIM)
+        self.lbl_count.setText(tr("载入…"))
+        self.btn_tle.setEnabled(False)
+        self.lbl_tle.setText(tr("联网刷新 TLE…") if force else tr("载入 TLE…"))
+        self.lbl_tle.setStyleSheet("color: #8B949E; font-size: 12px;")
         self.tle_offline = False
         self.tle_from_cache = False
         self.tle_at = 0.0
 
         def work():
             try:
-                # A cache that already holds the whole group is enough to build
-                # the list, and it costs milliseconds. Going online first means
-                # waiting out the celestrak timeout whenever that site is down,
-                # which is what made this look like it had hung.
                 cache = self._tle_cache()
-
                 c_mtime = cache_file_time()
                 if (not force) and len(cache) >= 50 and c_mtime and (time.time() - c_mtime < 600):
                     sats = []
-
                     for norad_s, v in cache.items():
                         try:
                             norad = int(norad_s)
@@ -1811,30 +1837,22 @@ class Tool(tk.Tk):
                             sats.append(st)
                         except Exception:
                             continue
-
                     if sats:
-                        # Only top up from the bulk file when it is already in
-                        # memory - downloading it here would put the delay back
-                        # that this whole branch exists to avoid.
                         have = {x.norad for x in sats} if core._BULK else set()
-                        for norad in ([n for n in sat_freq.EXTRA
-                                       if n not in have] if have else []):
+                        for norad in ([n for n in sat_freq.EXTRA if n not in have] if have else []):
                             got_one = self._tle_for(norad)
                             if not got_one:
                                 continue
                             name, l1, l2 = got_one
-                            st = core.Sat(norad, sat_freq.EXTRA[norad],
-                                          145.800, "未知", "")
+                            st = core.Sat(norad, sat_freq.EXTRA[norad], 145.800, "未知", "")
                             st.tle = (name, l1, l2)
                             sat_freq.fill_extra(st)
                             sats.append(st)
-                        # 用最老的一条做 tle_at：界面提示的是"这批里最新的
-                        # 数据有多旧"，报最差值才有意义（U-P-3）。
                         stamps = [tle_stamp(v) for v in cache.values()]
                         stamps = [s for s in stamps if s]
                         self.tle_at = min(stamps) if stamps else cache_file_time()
                         self.tle_from_cache = True
-                        self._loaded = (sats, None)
+                        self._bridge.sats_loaded.emit(sats, None)
                         return
 
                 got = core.fetch_group("amateur")
@@ -1849,8 +1867,7 @@ class Tool(tk.Tk):
                     sat_freq.fill(s)
                     sats.append(s)
                 have = {x.norad for x in sats}
-                miss = [n for n in sat_freq.EXTRA if n not in have]
-                for norad in miss:
+                for norad in [n for n in sat_freq.EXTRA if n not in have]:
                     got_one = self._tle_for(norad)
                     if not got_one:
                         continue
@@ -1859,15 +1876,11 @@ class Tool(tk.Tk):
                     s.tle = (name, l1, l2)
                     sat_freq.fill_extra(s)
                     sats.append(s)
-                # 并池：联网那 96 颗盖不住缓存里的 15,985 条（RS90S 这类
-                # 只在本地缓存里的星全靠这一步留下来）。
                 sats = merge_cached(sats, self._tle_cache())
                 self.tle_at = time.time()
                 self.tle_offline = False
-                self._loaded = (sats, None)
+                self._bridge.sats_loaded.emit(sats, None)
             except Exception as e:
-                # No network: the cache already holds everything needed to
-                # build and write a table, so load that instead of failing.
                 sats = []
                 stamps = []
                 for norad_s, v in self._tle_cache().items():
@@ -1888,57 +1901,33 @@ class Tool(tk.Tk):
                 if sats:
                     stamps = [s for s in stamps if s]
                     self.tle_at = min(stamps) if stamps else cache_file_time()
-                    self._loaded = (sats, None)
                     self.tle_offline = True
                     self.tle_err = str(e)
+                    self._bridge.sats_loaded.emit(sats, None)
                 else:
-                    self._loaded = (None, str(e))
-        self._loaded = None
+                    self._bridge.sats_loaded.emit(None, str(e))
+
         threading.Thread(target=work, daemon=True).start()
-        self._poll_load()
+
+    def _on_sats_loaded(self, sats, err):
+        self.btn_tle.setEnabled(True)
+        if sats is None:
+            self.lbl_count.setText(tr("取失败"))
+            self._set_status(tr("卫星表失败：{err}").format(err=err or ""), "error")
+            return
+        self.set_sats(sats, not self.tle_offline)
 
     def _auto_refresh_tle(self):
-        try:
-            if (not self.busy) and (time.time() - getattr(self, "tle_at", 0.0) >= 600):
-                self.load_group(force=True)
-        finally:
-            self.after(600_000, self._auto_refresh_tle)
-
-    def _poll_load(self):
-        got = self._loaded
-        if got is None:
-            self.lbl_count.config(text=tr("载入…"))
-            self.after(300, self._poll_load)
-            return
-        sats, err = got
-        if sats is None:
-            self.lbl_count.config(text=tr("离线"))
-            self.lbl_tle.config(text=tr("取失败"), fg="#d98a5a")
-            self.btn_tle.config(state="normal")
-            self.lbl_status.config(text=tr("卫星表失败：{err}").format(err=err), fg="#d98a5a")
-            return
-        # 离线提示交给 set_sats 统一出（它会带上"最老数据多久前"），这里不再
-        # 单独写一遍再被覆盖。
-        self.set_sats(sats, True)
-
+        if (not self.busy) and (time.time() - getattr(self, "tle_at", 0.0) >= 600):
+            self.load_group(force=True)
 
     def compute_next(self, redraw=True):
-        """让"下次过境"这一列作废：台站一改，之前算的每一行都不再成立。
-
-        真正的计算挪进 fill_list 的 _fill_nextp —— 只算列表里现在摆着的几十行。
-        整份缓存全算一遍是 15984 次 48 h 扫描（≈8 s），默认视图却只有 228 行。
-        """
-        # 台站没填就不算，也不假装算过。原来这里 float() 失败是静默 return，
-        # 列表空着但一句提示都没有，新装上的人只会得出"这软件打不开数据"的结论。
         try:
             self._ground()
         except (TypeError, ValueError):
             self.nextp = {}
             self.station_unset = True
-            try:
-                self._render_count()
-            except Exception:
-                pass
+            self._render_count()
             if redraw:
                 self.fill_list()
             return
@@ -1953,7 +1942,6 @@ class Tool(tk.Tk):
                            float(self.cfg.get("lon", "")))
 
     def _fill_nextp(self, items):
-        """给列表里这几行星补"下次过境"；算过的不重算（nextp 就是缓存）。"""
         if self.station_unset:
             return
         try:
@@ -1984,15 +1972,8 @@ class Tool(tk.Tk):
         self.by_norad = {s.norad: s for s in sats}
         self.nextp = {}
         self._render_count()
-        self.btn_tle.config(state="normal")
-        # 这里以前无条件写"TLE 已更新"，把 _poll_load 刚设置的"离线 · 用本地
-        # 缓存"立刻盖掉，于是断网时界面也报"已更新"（U-P-2/U-P-3）。现在按来源分支：
-        # 联网成功 / 命中缓存 / 离线回退，三种说法不一样（见 _render_tle_line）。
+        self.btn_tle.setEnabled(True)
         self._render_tle_line()
-
-        # Two stages on purpose: the list is usable the instant it is drawn,
-        # and the "next pass" column fills in a beat later instead of the
-        # whole window sitting blank while 96 orbits are scanned.
         self.compute_next(redraw=False)
         self.fill_list()
         want = self.cfg.get("norad", 25544)
@@ -2002,9 +1983,7 @@ class Tool(tk.Tk):
 
     def set_sort(self, key):
         self.list_sort = key
-        for k, b in self.sort_btns.items():
-            b.config(bg=ACC if k == key else BTN_SEC,
-                     fg="#FFFFFF" if k == key else DIM)
+        self._style_sort_chips()
         self.fill_list()
 
     def _grade(self, s):
@@ -2018,8 +1997,6 @@ class Tool(tk.Tk):
         return np_[0].timestamp() if np_ else 9e18
 
     def _amateur_norads(self):
-        """默认视图的名单：白名单 ∪ 频点表 ∪ 手动填过频点的星 ∪ 收藏。
-        缓存里上千条商业星座靠这道闸挡在默认视图外，搜索时才放开。"""
         if self._am_base is None:
             self._am_base = amateur_base_norads()
         try:
@@ -2029,9 +2006,6 @@ class Tool(tk.Tk):
         return self._am_base | manual | set(self.cfg.get("fav", []))
 
     def _label(self, s, fav):
-        """列表里的名字：别名一起留着，放不下才退回第一段。
-        "LUCA (RS90S)" 砍成 "LUCA"，等于把操作员搜的那串业余编号砍没了 ——
-        行就在眼前，他以为这颗星没有。"""
         full = (s.name or "").strip()
         parts = name_parts(full)
         short = parts[0] if parts else full
@@ -2045,15 +2019,14 @@ class Tool(tk.Tk):
                 base = cn
         else:
             base = full if wide_len(full) <= 25 else short
-        # 列只有 196 px，名字再长也只能裁尾巴：宁可省略号，别把别名整段砍没。
         if wide_len(base) > 25:
-            while base and wide_len(base) + 2 > 25:      # "…" 本身占两格
+            while base and wide_len(base) + 2 > 25:
                 base = base[:-1]
             base += "…"
         return ("★" if s.norad in fav else " ") + base
 
     def fill_list(self):
-        q = self.e_search.get().strip()
+        q = self.e_search.text().strip()
         fav = set(self.cfg.get("fav", []))
         tz = self.cur_tz()
         if q:
@@ -2061,88 +2034,102 @@ class Tool(tk.Tk):
         else:
             am = self._amateur_norads()
             items = [s for s in self.sats if s.norad in am]
-        # 排序键里有"下次过境"，所以这一列必须先在当前这几行上补齐再排。
         self._fill_nextp(items)
         key = self.list_sort
         if key == "time":
-            items.sort(key=lambda s: (s.norad not in fav, self._grade(s),
-                                      self._next_key(s)))
+            items.sort(key=lambda s: (s.norad not in fav, self._grade(s), self._next_key(s)))
         elif key == "elev":
             items.sort(key=lambda s: (s.norad not in fav, self._grade(s), -(
                 self.nextp.get(s.norad)[1] if self.nextp.get(s.norad) else -1)))
         else:
             items.sort(key=lambda s: (s.norad not in fav, self._grade(s), s.name))
+
         self._list = items
-        self.tv.delete(*self.tv.get_children())
-        for s in items:
+        self.sat_table.blockSignals(True)
+        self.sat_table.setRowCount(len(items))
+        sel_row = -1
+        for row, s in enumerate(items):
+            lbl = self._label(s, fav)
+            it0 = QTableWidgetItem(lbl)
             np_ = self.nextp.get(s.norad)
             if np_:
-                aos, el = np_
-                # aos 是 UTC 的裸 datetime；astimezone() 对裸时间按本机时区解释，
-                # 等于又加了一遍偏移。统一走 local()，和表格/详情页同一个口径
-                # （U-P-19）。
-                t = local(aos, tz)
-                txt = t.strftime("%H:%M") if t.date() == datetime.now().date() else t.strftime("%d %H:%M")
-                els = f"{el:.0f}°"
+                t_loc = local(np_[0], tz)
+                nxt = f"{t_loc.strftime('%H:%M')} {np_[1]:.0f}°"
             else:
-                txt, els = "--:--", ""
-            if self._grade(s) >= 1 or not s.known:
-                tag = ("dim",)
-            elif np_ and np_[1] >= 60:
-                tag = ("hot",)
+                nxt = "—"
+            it1 = QTableWidgetItem(nxt)
+            it1.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            if s.norad in fav:
+                it0.setForeground(QColor("#FBBF24"))
+            elif not getattr(s, "known", False):
+                it0.setForeground(QColor("#64748B"))
+            if np_ and np_[1] >= 60:
+                it1.setForeground(QColor("#F59E0B"))
+            elif np_ and np_[1] >= self.low_el:
+                it1.setForeground(QColor("#38BDF8"))
             else:
-                tag = ()
-            self.tv.insert("", "end", iid=str(s.norad),
-                           values=(self._label(s, fav), txt, els), tags=tag)
-        if self.sat:
-            iid = str(self.sat.norad)
-            if self.tv.exists(iid):
-                self.tv.selection_set(iid)
-                self.tv.see(iid)
+                it1.setForeground(QColor("#64748B"))
+            self.sat_table.setItem(row, 0, it0)
+            self.sat_table.setItem(row, 1, it1)
+            self.sat_table.setRowHeight(row, 28)
+            if self.sat and s.norad == self.sat.norad:
+                sel_row = row
+        if sel_row >= 0:
+            self.sat_table.selectRow(sel_row)
+        self.sat_table.blockSignals(False)
 
-    def on_pick(self, ev=None):
-        sel = self.tv.selection()
-        if not sel:
+    def on_pick(self):
+        rows = self.sat_table.selectionModel().selectedRows()
+        if not rows:
             return
-        try:
-            norad = int(sel[0])
-        except ValueError:
-            return
-        for st in self._list:
-            if st.norad == norad:
-                self.select_sat(st)
-                return
+        idx = rows[0].row()
+        if 0 <= idx < len(self._list):
+            self.select_sat(self._list[idx])
 
     def toggle_fav(self):
         if not self.sat:
             return
-        fav = set(self.cfg.get("fav", []))
+        fav = list(self.cfg.get("fav", []))
         if self.sat.norad in fav:
-            fav.discard(self.sat.norad)
+            fav.remove(self.sat.norad)
         else:
-            fav.add(self.sat.norad)
-        self.cfg["fav"] = sorted(fav)
+            fav.append(self.sat.norad)
+        self.cfg["fav"] = fav
         self.save_cfg()
         self.fill_list()
+
+    def _set_sat_picture(self, norad):
+        p = os.path.join(PIC_DIR, f"{norad}.png")
+        if os.path.exists(p):
+            pm = QPixmap(p)
+            if not pm.isNull():
+                self.lbl_pic.setPixmap(pm.scaled(86, 86, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                return
+        self.lbl_pic.setPixmap(QPixmap())
+        self.lbl_pic.setText(f"SAT\n{norad}")
 
     def select_sat(self, s):
         self.sat = s
         self.cfg["norad"] = s.norad
         self.save_cfg()
 
-        self.lbl_name.config(text=s.name)
-        self.lbl_norad.config(text=f"NORAD {s.norad}")
+        self.lbl_name.setText(s.name)
+        self.lbl_norad.setText(f"NORAD {s.norad}")
+        self._set_sat_picture(s.norad)
+
         trs = list(getattr(s, "transponders", []) or [])
-        # 最后一项永远是「自定义…」：星上一条预置都没有时，它就是唯一可选
-        # 的那条（以前这里把下拉 disable 掉，等于这颗星根本写不进去）。
-        self.cb_trans.config(values=self._trans_values())
-        self.cb_trans.config(state="readonly")
-        self.cb_trans.current(0)
+        self.cb_trans.blockSignals(True)
+        self.cb_trans.clear()
+        self.cb_trans.addItems(self._trans_values())
+        self.cb_trans.setCurrentIndex(0)
+        self.cb_trans.blockSignals(False)
+
         self.custom_tr = None
         self._last_trans_i = 0
         self._show_custom(not trs)
         self._fill_custom_defaults(0)
         self._show_freq()
+
         extra = []
         if s.aprs:
             extra.append(f"APRS {s.aprs:g} MHz")
@@ -2150,8 +2137,8 @@ class Tool(tk.Tk):
             sstv_mhz = getattr(s, "sstv_mhz", 0.0) or 0.0
             extra.append((f"SSTV {sstv_mhz:.3f} MHz {s.sstv}".strip()
                           if sstv_mhz else f"SSTV {s.sstv}"))
-        self.lbl_extra.config(text="   ".join(extra))
-        self.lbl_blurb.config(text=tr(s.blurb or "业余卫星"))
+        self.lbl_extra.setText("   ".join(extra))
+        self.lbl_blurb.setText(tr(s.blurb or "业余卫星"))
 
         try:
             self.satrec = core.Satrec.twoline2rv(s.tle[1], s.tle[2])
@@ -2161,25 +2148,18 @@ class Tool(tk.Tk):
         self.recalc()
 
     def _trs(self):
-        """该星可选频点（不含下拉里的「自定义…」那一项）。"""
         s = self.sat
         return list(getattr(s, "transponders", []) or []) if s else []
 
     def _show_custom(self, show):
-        # 塞在 r3（"APRS/SSTV" 那一行）前面，也就是 cb_trans 正下方；
-        # pack_forget 之后不留空行。
-        if show:
-            self.frm_custom.pack(fill="x", pady=(1, 0), before=self.lbl_extra.master)
-        else:
-            self.frm_custom.pack_forget()
+        self.frm_custom.setVisible(bool(show))
 
     def _custom_bad(self, bad):
-        """下行框标红：框里的数现在给不出可用频率（用的是上一个有效值）。"""
-        self.ent_custom_down.config(bg=BAD if bad else CARD)
+        self.ent_custom_down.setProperty("bad", bool(bad))
+        self.ent_custom_down.style().unpolish(self.ent_custom_down)
+        self.ent_custom_down.style().polish(self.ent_custom_down)
 
     def _manual_freq(self, norad):
-        """操作员为这颗星手动填过的 (下行, 上行)；没填过返回 None。
-        频点表里没有它，就绝不替它编一个默认值。"""
         v = (self.cfg.get("freq") or {}).get(str(norad))
         if not isinstance(v, dict):
             return None
@@ -2191,8 +2171,6 @@ class Tool(tk.Tk):
         return (down, up) if down > 0 else None
 
     def _remember_manual(self, norad, tr0):
-        """手动频点算得出有效转发器就记住，下次重开还在（cfg["freq"]）。
-        只在数值真的变了时落盘，免得每敲一个键写一次配置文件。"""
         table = self.cfg.setdefault("freq", {})
         want = {"down": round(tr0.down_mhz, 4), "up": round(tr0.up_mhz, 4)}
         if table.get(str(norad)) != want:
@@ -2200,15 +2178,6 @@ class Tool(tk.Tk):
             self.save_cfg()
 
     def _fill_custom_defaults(self, up_from_index=0):
-        """切星/切转发器时刷新两个框。
-
-        下行默认是该星的标称下行；上行默认是"刚选中的那条转发器"的 up，
-        没有就留空（= 仅接收）。进「自定义…」之前记着 _last_trans_i 就是为了
-        这个：下拉已经停在最后一项时，current() 已经取不到刚才那条了。
-
-        频点表里没有的星（known=False）两个框都从 cfg["freq"] 回填：它的
-        freq_mhz 是载入时塞的 145.800 占位值，拿去当默认就是把假频点写进电台。
-        """
         s = self.sat
         trs = self._trs()
         down = up = ""
@@ -2229,29 +2198,21 @@ class Tool(tk.Tk):
         self._custom_bad(False)
 
     def sel_trans(self):
-        """当前选中的那条转发器；没有列表就返回 None（=仍按老字段走）。
-
-        下拉最后一项是「自定义…」（索引 == len(transponders)）。它不是
-        s.transponders 里的对象，每次取值都按两个输入框的内容重建一次，
-        这样改了框里的数（还没按回车）也立刻生效。框里给不出可用频率时
-        返回上一次有效的 custom_tr（首次为 None）并标红，绝不退化成 0。
-        """
         s = self.sat
         if not s:
             return None
         trs = self._trs()
-        i = self.cb_trans.current()
+        i = self.cb_trans.currentIndex()
         if i == len(trs):
-            # 亚音沿用该星主转发器（列表第 0 条）的 ctcss；没有列表就用老字段。
             base_tone = trs[0].tone_hz if trs else (getattr(s, "up_tone", 0.0) or 0.0)
-            tr = sat_freq.make_custom_transponder(
-                self.ent_custom_down.get(), self.ent_custom_up.get(), base_tone)
-            if tr is None:
+            tr0 = sat_freq.make_custom_transponder(
+                self.ent_custom_down.text(), self.ent_custom_up.text(), base_tone)
+            if tr0 is None:
                 self._custom_bad(True)
                 return self.custom_tr
             self._custom_bad(False)
-            self.custom_tr = tr
-            return tr
+            self.custom_tr = tr0
+            return tr0
         if not (0 <= i < len(trs)):
             if not trs:
                 return None
@@ -2259,87 +2220,81 @@ class Tool(tk.Tk):
         return trs[i]
 
     def _show_freq(self):
-        """卡片上的频率大字/上行/模式，全部按当前选中的转发器显示。"""
         s = self.sat
         if not s:
             return
         tr0 = self.sel_trans()
-        manual = False
-        if not s.known:
-            if tr0 is None:
-                # 无频点又没填下行：不拿 145.800 冒充这颗星的频点。
-                self.lbl_freq.config(text=tr("频率未知"))
-                self.lbl_tone.config(text="")
-                self.lbl_mode.config(text=tr("手动填下行频点"))
-                return
-            manual = True
-            self._remember_manual(s.norad, tr0)
-        if tr0 is None:
-            tr0 = sat_freq.Transponder(s.mode or "下行", s.freq_mhz,
-                                      getattr(s, "up_mhz", 0.0) or 0.0,
-                                      getattr(s, "up_tone", 0.0) or 0.0)
-        # 名字一起显示：只写"437.5500 MHz"时，操作员看不出这是 SSTV 还是中继。
-        self.lbl_freq.config(text=f"{tr0.down_mhz:.4f} MHz · {tr(tr0.name)}")
-        if tr0.up_mhz:
-            t = tr(" · 亚音 {t} Hz").format(t=f"{tr0.tone_hz:g}") if tr0.tone_hz else ""
-            self.lbl_tone.config(text=tr("上行 {m} MHz{t}").format(m=f"{tr0.up_mhz:.4f}", t=t))
+        if not s.known and tr0 is None:
+            self.lbl_freq.setText(tr("频率未知"))
+            self.lbl_tone.setText("")
+            self.lbl_mode.setText(tr("手动填下行频点"))
+            return
+        down_mhz = tr0.down_mhz if tr0 else s.freq_mhz
+        up_mhz = tr0.up_mhz if tr0 else (getattr(s, "up_mhz", 0.0) or 0.0)
+        tone_hz = tr0.tone_hz if tr0 else (getattr(s, "up_tone", 0.0) or 0.0)
+        mode_txt = tr(tr0.name if tr0 else s.mode)
+        self.lbl_freq.setText(f"{down_mhz:.4f} MHz ↓")
+        if up_mhz > 0:
+            t_str = tr(" · 亚音 {t} Hz").format(t=f"{tone_hz:g}") if tone_hz else ""
+            self.lbl_tone.setText(tr("上行 {m} MHz{t}").format(m=f"{up_mhz:.4f}", t=t_str))
         else:
-            self.lbl_tone.config(text=tr("哑音 {t} Hz").format(t=f"{tr0.tone_hz:g}") if tr0.tone_hz else "")
-        # 模式名已经在频率大字里了（"437.5500 MHz · SSTV"），右边再写一遍是叠字。
-        # 只有手动填出来的频点要在这里留个记号：这数值不在频点表里，
-        # 下次 AMSAT 改了频率没人会发现。
-        self.lbl_mode.config(text=tr("手动") if manual else "")
+            self.lbl_tone.setText(tr("下行"))
+        self.lbl_mode.setText(mode_txt)
 
-    def on_trans_change(self, ev=None):
-        trs = self._trs()
-        i = self.cb_trans.current()
-        if i == len(trs):
-            # 进「自定义…」：上行默认值取刚才选中的那条，然后露出两个框。
-            self._fill_custom_defaults(self._last_trans_i)
-            self._show_custom(True)
-        else:
-            self._show_custom(False)
-            self._custom_bad(False)     # 框藏起来了，别把红色留给下次
-            if 0 <= i < len(trs):
-                self._last_trans_i = i
+    def _on_custom_commit(self):
+        if not self.sat:
+            return
+        tr0 = self.sel_trans()
+        if tr0 is not None and not self.sat.known:
+            self._remember_manual(self.sat.norad, tr0)
         self._show_freq()
-        # 换转发器 = 换中心频率，多普勒摆幅跟着变，过境要按新频率重算。
-        if self.satrec:
-            self.recalc()
+        self.recalc()
 
-    # --- passes -----------------------------------------------------
+    def on_trans_change(self, idx=None):
+        if not self.sat:
+            return
+        trs = self._trs()
+        i = self.cb_trans.currentIndex()
+        is_custom = (i == len(trs))
+        if is_custom:
+            self._fill_custom_defaults(self._last_trans_i)
+        else:
+            self._last_trans_i = i
+        self._show_custom(is_custom)
+        self._show_freq()
+        self.recalc()
+
+    # --- pass calculation -------------------------------------------
     def params(self):
+        raw_lat = self.e_lat.text().strip()
+        raw_lon = self.e_lon.text().strip()
+        if not raw_lat or not raw_lon:
+            self._set_status(tr("先填经纬度（十进制度，如 31.2304 / 121.4737）"), "warn")
+            return None
         try:
-            lat = float(self.e_lat.get())
-            lon = float(self.e_lon.get())
-            days = int(float(self.e_days.get()))
-            min_el = float(self.e_el.get())
-            step = float(self.e_step.get())
+            lat = float(raw_lat)
+            lon = float(raw_lon)
+            days = int(float(self.e_days.text()))
+            min_el = float(self.e_el.text())
+            step = float(self.e_step.text())
         except ValueError:
-            # 台站默认是空的（见 load_cfg），所以新装的人第一次点任何按钮都会走到
-            # 这里。原来一句"都填数字"分不清是"没填"还是"填错了"，
-            # 而这两件事的下一步动作完全不同。
-            if not (self.e_lat.get().strip() and self.e_lon.get().strip()):
-                self._set_status(tr("先填经纬度（十进制度，如 31.2304 / 121.4737）"), "warn")
-                self.e_lat.focus_set()
-            else:
-                self._set_status(tr("经纬度/天数/仰角/间隔 填数字"), "error")
-                self.e_lat.focus_set()
+            self._set_status(tr("经纬度/天数/仰角/间隔 填数字"), "error")
             return None
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             self._set_status(tr("纬度 -90..90，经度 -180..180"), "error")
-            self.e_lat.focus_set()
             return None
-        if step < core.DPH_STEP_MS_MIN / 1000.0:
-            self._set_status(tr("间隔最小 {n} 秒").format(n=core.DPH_STEP_MS_MIN // 1000), "error")
-            self.e_step.focus_set()
+        min_step = core.DPH_STEP_MS_MIN / 1000.0
+        if step < min_step:
+            self._set_status(tr("间隔最小 {n} 秒").format(n=int(min_step)), "error")
             return None
         if not (1 <= days <= 10):
             self._set_status(tr("天数 1..10"), "error")
-            self.e_days.focus_set()
             return None
+        prev_ll = (self.cfg.get("lat"), self.cfg.get("lon"))
         self.cfg.update(lat=lat, lon=lon, days=days, min_el=min_el, step=step)
         self.save_cfg()
+        if prev_ll != (lat, lon):
+            self.compute_next(redraw=True)
         return lat, lon, days, min_el, step
 
     def recalc(self):
@@ -2350,22 +2305,17 @@ class Tool(tk.Tk):
             return
         lat, lon, days, min_el, step = p
         gnd = core.Ground(lat, lon)
-        # 把这一代的星抓成局部变量：计算期间用户点了别的星，后台线程不能去读
-        # self.sat（那样旧星的过境会被打上新星的名字和频率）。
         sat_now = self.sat
         satrec_now = self.satrec
-        # 中心频率取当前选中的那条转发器：选 SSTV 就按 437.550 算，默认仍是中继。
         tr_now = self.sel_trans()
         if tr_now is None and not sat_now.known:
-            # 频点表里没有它、下行框又还填不出数：不拿 145.8 假装算过一遍过境。
-            # 上一颗星的过境必须一起清掉，否则屏幕上是 A 星的时间配 B 星的名字。
             self.show_passes([])
-            self.lbl_status.config(text=tr("先填下行频点"), fg="#d9a95a")
+            self._set_status(tr("先填下行频点"), "warn")
             return
         freq = (tr_now.down_mhz if tr_now else sat_now.freq_mhz) * 1e6
-        self._recalc_gen = getattr(self, "_recalc_gen", 0) + 1
+        self._recalc_gen += 1
         gen = self._recalc_gen
-        self.lbl_status.config(text=tr("计算中…"), fg=DIM)
+        self._set_status(tr("计算中…"), "info")
 
         def work():
             ps = core.find_passes(satrec_now, gnd, freq, days=days,
@@ -2374,35 +2324,38 @@ class Tool(tk.Tk):
             for one in ps:
                 one.name = sat_now.name[:16]
                 one.norad = sat_now.norad
-                one.step_ms = int(round(step * 1000))   # 样点自己的步长，写表时用它
-                if tr_now:                              # 这趟是按哪条频点算的，写表就写哪条
+                one.step_ms = int(round(step * 1000))
+                if tr_now:
                     one.freq10 = tr_now.freq10
                     one.trans_name = tr_now.name
                     one.up10 = tr_now.up10
                     one.ctcss10 = tr_now.ctcss10
+            self._bridge.passes_ready.emit(gen, ps)
 
-            def apply():
-                if gen != self._recalc_gen:
-                    return          # 已经有更新一代的结果了，这份丢弃
-                self._pass_tz = self._tz_hours()   # 这批样点用的时区，显示同基准
-                self.show_passes(ps)
-            self.after(0, apply)
         threading.Thread(target=work, daemon=True).start()
 
+    def _on_passes_ready(self, gen, ps):
+        if gen != self._recalc_gen:
+            return
+        self._pass_tz = self._tz_hours()
+        self.show_passes(ps)
 
     def set_filter(self, val, redraw=True):
         self.el_filter = val
-        for v, b in self.fbtns.items():
-            b.config(bg=ACC if v == val else BTN_SEC,
-                     fg="#FFFFFF" if v == val else DIM)
+        self._style_filter_chips()
         if redraw:
             self.show_passes(self.passes)
 
     def toggle_only_checked(self):
         self.only_checked = not self.only_checked
-        self.btn_checked.config(bg=ACC if self.only_checked else BTN_SEC,
-                                fg="#FFFFFF" if self.only_checked else DIM)
+        self._style_filter_chips()
         self.show_passes(self.passes)
+
+    def _on_header_click(self, col):
+        col_keys = {1: "time", 2: "time", 3: "time", 4: "dur", 5: "el", 6: "az"}
+        k = col_keys.get(col)
+        if k:
+            self.sort_by(k)
 
     def sort_by(self, key):
         if key == "down":
@@ -2433,127 +2386,121 @@ class Tool(tk.Tk):
 
         self.rows = ordered
         ids = {id(p) for p in ps}
-        # nothing is pre-selected any more: the operator picks what to write
         self.checked &= ids
 
-        self.tree.delete(*self.tree.get_children())
         arrow = " ▼" if self.sort_rev else " ▲"
-        base = {"date": "日期", "up": "开始", "down": "结束", "dur": "时长",
-                "el": "最高仰角", "az": "方位"}
         sk = "time" if key == "time" else key
-        for c, t in base.items():
-            mark = arrow if (c == sk or (c == "up" and sk == "time")) else ""
-            self.tree.heading(c, text=tr(t) + mark)
+        headers = [
+            "✓",
+            tr("日期") + (arrow if sk == "time" else ""),
+            tr("开始"),
+            tr("结束"),
+            tr("时长") + (arrow if sk == "dur" else ""),
+            tr("最高仰角") + (arrow if sk == "el" else ""),
+            tr("方位") + (arrow if sk == "az" else ""),
+        ]
+        self.pass_table.setHorizontalHeaderLabels(headers)
 
+        self.pass_table.blockSignals(True)
+        self.pass_table.setRowCount(len(ordered))
+        tz = self.cur_tz()
         for i, p in enumerate(ordered):
-            tz = self.cur_tz()
             up, dn = local(p.aos, tz), local(p.los, tz)
-            mark = "✓" if id(p) in self.checked else " "
-            tags = []
-            if p.max_el >= 60:
-                tags.append("hot")
-            if id(p) in self.checked:
-                tags.append("picked")
-            self.tree.insert("", "end", iid=str(i), tags=tags, values=(
-                f"{mark} {up.strftime('%m-%d')}",
-                up.strftime("%H:%M"),
-                dn.strftime("%H:%M"),
+            picked = id(p) in self.checked
+            vals = [
+                "✓" if picked else "",
+                up.strftime("%m-%d"),
+                up.strftime("%H:%M:%S"),
+                dn.strftime("%H:%M:%S"),
                 f"{p.duration // 60}:{p.duration % 60:02d}",
                 f"{p.max_el:.0f}°",
                 f"{p.tca_az:.0f}°",
-            ))
+            ]
+            for c, v in enumerate(vals):
+                item = QTableWidgetItem(v)
+                item.setTextAlignment(Qt.AlignCenter)
+                if c == 0 and picked:
+                    item.setForeground(QColor("#34D399"))
+                elif p.max_el >= 60 and c == 5:
+                    item.setForeground(QColor("#F59E0B"))
+                elif picked:
+                    item.setForeground(QColor("#93C5FD"))
+                self.pass_table.setItem(i, c, item)
+            self.pass_table.setRowHeight(i, 28)
 
         hot = sum(1 for p in ps if p.max_el >= 60)
-        self.lbl_status.config(
-            text=tr("{n} 个过境 · {hot} 个 60°+").format(n=len(ps), hot=hot), fg=DIM)
+        self._set_status(tr("{n} 个过境 · {hot} 个 60°+").format(n=len(ps), hot=hot), "info")
         if ordered:
-            self.tree.selection_set("0")
+            self.pass_table.selectRow(0)
+            self.pass_table.blockSignals(False)
             self.show_detail(ordered[0])
+        else:
+            self.pass_table.blockSignals(False)
+            self.polar.set_pass(None)
+            self.curve.set_pass(None)
+            self.lbl_detail.setText("")
 
-    def on_click(self, ev):
-        row = self.tree.identify_row(ev.y)
-        if not row:
+    def _on_pass_cell_click(self, row, col):
+        if not (0 <= row < len(self.rows)):
             return
-        p = self.rows[int(row)]
-        if id(p) in self.checked:
-            self.checked.discard(id(p))
-        else:
-            self.checked.add(id(p))
-        tags = [t for t in self.tree.item(row, "tags") if t != "picked"]
-        val = list(self.tree.item(row, "values"))
-        if id(p) in self.checked:
-            tags.append("picked")
-            val[0] = "✓" + val[0][1:]
-        else:
-            val[0] = " " + val[0][1:]
-        self.tree.item(row, tags=tags, values=val)
+        p = self.rows[row]
+        if col == 0:
+            if id(p) in self.checked:
+                self.checked.discard(id(p))
+            else:
+                self.checked.add(id(p))
+            picked = id(p) in self.checked
+            self.pass_table.item(row, 0).setText("✓" if picked else "")
+            self.pass_table.item(row, 0).setForeground(QColor("#34D399") if picked else QColor("#E6EDF3"))
+        self.show_detail(p)
 
-    def on_row(self, ev=None):
-        sel = self.tree.selection()
-        if sel:
-            self.show_detail(self.rows[int(sel[0])])
+    def on_row(self):
+        rows = self.pass_table.selectionModel().selectedRows()
+        if rows:
+            idx = rows[0].row()
+            if 0 <= idx < len(self.rows):
+                self.show_detail(self.rows[idx])
 
     def show_detail(self, p):
-        d = self.detail
-        d.config(state="normal")
-        d.delete("1.0", "end")
-
-        def put(k, v, tag="v"):
-            d.insert("end", f"{k}  ", "k")
-            d.insert("end", f"{v}\n", tag)
+        self.polar.set_pass(p)
+        self.curve.set_pass(p)
 
         tr0 = self.sel_trans()
         down_mhz = tr0.down_mhz if tr0 else self.sat.freq_mhz
         up_mhz = tr0.up_mhz if tr0 else (getattr(self.sat, "up_mhz", 0.0) or 0.0)
         if tr0:
-            # 选中条目自带哑音：SSTV 那条没有哑音，不能再回退去借中继的 67 Hz。
             tone_txt = f"{tr0.tone_hz:g} Hz" if tr0.tone_hz else ""
         else:
             tone_txt = self.sat.tone or ""
         mode_txt = tr(tr0.name if tr0 else self.sat.mode)
-        # 频率取这趟样点自己带的值（算过境时用的就是它），不再按 known 现挑：
-        # 手动频点的星同样要能看详情，而 145.8 那个占位值谁都不该看见。
         freq = (getattr(p, "freq10", 0) or round(down_mhz * 1e5)) * 10
         tz = self.cur_tz()
         up, tc, dn = local(p.aos, tz), local(p.tca, tz), local(p.los, tz)
-        put(tr("升起"), tr("{t}   仰角 {el}°   方位 {az}°").format(
-            t=up.strftime('%m-%d %H:%M:%S'), el=f"{max(0.0, p.aos_el):5.1f}", az=f"{p.aos_az:5.0f}"))
-        put(tr("最高"), tr("{t}   仰角 {el}°   方位 {az}°").format(
-            t=tc.strftime('%m-%d %H:%M:%S'), el=f"{p.max_el:5.1f}", az=f"{p.tca_az:5.0f}"), "h")
-        put(tr("落下"), tr("{t}   仰角 {el}°   方位 {az}°").format(
-            t=dn.strftime('%m-%d %H:%M:%S'), el=f"{max(0.0, p.los_el):5.1f}", az=f"{p.los_az:5.0f}"))
-        d.insert("end", "\n")
-
         lo, hi = p.span
-        put(tr("直线距离"), tr("{r} km   径向速度 {v} km/s").format(
-            r=f"{p.tca_range:.0f}", v=f"{p.tca_rate:+.2f}"))
-        put(tr("多普勒"), f"{hi:+.0f} … {lo:+.0f} Hz   @ {freq/1e6:.4f} MHz", "o")
         sstv_hz = getattr(self.sat, "sstv_mhz", 0.0) or 0.0
         sstv_txt = (f"{sstv_hz:.3f} MHz {self.sat.sstv or ''}".strip()
                     if sstv_hz > 0 else (self.sat.sstv or "—"))
-        put(tr("收发"), tr("{m} {d} MHz ↓ / {u} MHz ↑{tone}").format(
-            m=mode_txt, d=f"{down_mhz:.3f}", u=f"{up_mhz:.3f}",
-            tone=(tr("  哑音 {t}").format(t=tone_txt) if tone_txt else "")))
+
+        lines = [
+            f"{tr('升起')}  {tr('{t}   仰角 {el}°   方位 {az}°').format(t=up.strftime('%m-%d %H:%M:%S'), el=f'{max(0.0, p.aos_el):5.1f}', az=f'{p.aos_az:5.0f}')}",
+            f"{tr('最高')}  {tr('{t}   仰角 {el}°   方位 {az}°').format(t=tc.strftime('%m-%d %H:%M:%S'), el=f'{p.max_el:5.1f}', az=f'{p.tca_az:5.0f}')}",
+            f"{tr('落下')}  {tr('{t}   仰角 {el}°   方位 {az}°').format(t=dn.strftime('%m-%d %H:%M:%S'), el=f'{max(0.0, p.los_el):5.1f}', az=f'{p.los_az:5.0f}')}",
+            "",
+            f"{tr('直线距离')}  {tr('{r} km   径向速度 {v} km/s').format(r=f'{p.tca_range:.0f}', v=f'{p.tca_rate:+.2f}')}",
+            f"{tr('多普勒')}  {hi:+.0f} … {lo:+.0f} Hz   @ {freq / 1e6:.4f} MHz",
+            f"{tr('收发')}  {tr('{m} {d} MHz ↓ / {u} MHz ↑{tone}').format(m=mode_txt, d=f'{down_mhz:.3f}', u=f'{up_mhz:.3f}', tone=(tr('  哑音 {t}').format(t=tone_txt) if tone_txt else ''))}",
+        ]
         vr = getattr(self.sat, "voice_rx_mhz", 0.0) or 0.0
         if vr > 0:
             vt = getattr(self.sat, "voice_tx_mhz", 0.0) or 0.0
-            put(tr("语音"), tr("{v} MHz ↓ / {u} MHz ↑（欧洲上行 145.200）   直通，不走中继").format(
-                v=f"{vr:.3f}", u=f"{vt:.3f}"))
-        put("SSTV", tr("{s}（只收）   APRS {a}").format(
-            s=sstv_txt, a=f"{self.sat.aprs or '—'}{' MHz' if self.sat.aprs else ''}"))
-
-        d.config(state="disabled")
+            lines.append(f"{tr('语音')}  {tr('{v} MHz ↓ / {u} MHz ↑（欧洲上行 145.200）   直通，不走中继').format(v=f'{vr:.3f}', u=f'{vt:.3f}')}")
+        lines.append(f"SSTV  {tr('{s}（只收）   APRS {a}').format(s=sstv_txt, a=f'{self.sat.aprs or "—"}{" MHz" if self.sat.aprs else ""}')}")
+        self.lbl_detail.setText("\n".join(lines))
 
     # --- write queue -------------------------------------------------
     def _all_sats(self):
-        """池子里所有卫星对象（当前星 + 全量列表 + 列表里显示的那几行），按 norad 去重。
-
-        队列可能攒了好几个星，刷新频率时必须能从 norad 找回各自的星对象；
-        只拿 self.sat 的话，剩下那几颗就全成"找不到星"了。
-        """
         out, seen = [], set()
-        pool = [self.sat] + list(getattr(self, "sats", None) or []) \
-            + list(getattr(self, "_list", None) or [])
+        pool = [self.sat] + list(getattr(self, "sats", None) or []) + list(getattr(self, "_list", None) or [])
         for st in pool:
             if st is None:
                 continue
@@ -2571,21 +2518,19 @@ class Tool(tk.Tk):
         sel = [p for p in self.rows if id(p) in self.checked]
         if not sel:
             self._set_status(tr("先勾选过境"), "warn")
-            self.tree.focus_set()
+            self.pass_table.setFocus()
             return
         sat = self.sat
-        tr = self.sel_trans()
+        tr0 = self.sel_trans()
         for p in sel:
             key = (getattr(p, "norad", None), int(p.aos.timestamp()))
             if not any((getattr(q, "norad", None), int(q.aos.timestamp())) == key for q in self.queue):
-                # remember this pass's own satellite plan so a mixed queue
-                # still writes the right frequency / uplink / tone per entry
                 p.name = sat.name[:16]
-                if tr:
-                    p.freq10 = tr.freq10
-                    p.up10 = tr.up10
-                    p.ctcss10 = tr.ctcss10
-                    p.trans_name = tr.name
+                if tr0:
+                    p.freq10 = tr0.freq10
+                    p.up10 = tr0.up10
+                    p.ctcss10 = tr0.ctcss10
+                    p.trans_name = tr0.name
                 else:
                     p.freq10 = sat.freq10
                     p.up10 = int(round((getattr(sat, "up_mhz", 0.0) or 0.0) * 1e6 / 10))
@@ -2600,14 +2545,13 @@ class Tool(tk.Tk):
 
     def queue_update(self):
         if not self.queue:
-            self.lbl_status.config(text="", fg=DIM)
+            self._set_status("", "info")
             return
         names = {}
         for p in self.queue:
             names[getattr(p, "name", "SAT")] = names.get(getattr(p, "name", "SAT"), 0) + 1
         parts = " ".join(f"{k}×{v}" for k, v in names.items())
-        self.lbl_status.config(
-            text=tr("待写 {n} 段：{parts}").format(n=len(self.queue), parts=parts), fg=ACC)
+        self._set_status(tr("待写 {n} 段：{parts}").format(n=len(self.queue), parts=parts), "info")
 
     # --- write ------------------------------------------------------
     def write_radio(self):
@@ -2616,46 +2560,43 @@ class Tool(tk.Tk):
         if not HAVE_SERIAL:
             self._set_status(tr("没装 pyserial：pip install pyserial"), "error")
             return
-        port = self.cb_port.get().strip()
+        port = self.cb_port.currentText().strip()
         if not port:
             self._set_status(tr("先选串口"), "warn")
-            self.cb_port.focus_set()
+            self.cb_port.setFocus()
             return
-        if self.sat and self.cb_trans.current() == len(self._trs()):
+        if self.sat and self.cb_trans.currentIndex() == len(self._trs()):
             trs = self._trs()
             base_tone = trs[0].tone_hz if trs else (getattr(self.sat, "up_tone", 0.0) or 0.0)
             if sat_freq.make_custom_transponder(
-                    self.ent_custom_down.get(), self.ent_custom_up.get(), base_tone) is None:
+                    self.ent_custom_down.text(), self.ent_custom_up.text(), base_tone) is None:
                 self._custom_bad(True)
                 self._set_status(tr("自定义频率无效，请检查下行/上行输入"), "error")
-                self.ent_custom_down.focus_set()
+                self.ent_custom_down.setFocus()
                 return
         sel = list(self.queue) if self.queue else [p for p in self.rows if id(p) in self.checked]
         if not sel:
             self._set_status(tr("没勾选过境"), "warn")
-            self.tree.focus_set()
+            self.pass_table.setFocus()
             return
         sel.sort(key=lambda q: q.aos)
 
-        # 队列非空时勾选是被忽略的（这是"攒多颗星一起写"的代价），但不能再
-        # 静默：操作员换了星、勾了别的趟、点写入，结果写进去的还是队列里那几条。
         checked = [p for p in self.rows if id(p) in self.checked]
         if self.queue and checked and not all(any(c is q for q in self.queue) for c in checked):
             log_line("QUEUE", tr("写入用待写队列 {n} 段；{m} 段勾选未参与（要换请先清队列）")
                      .format(n=len(self.queue), m=len(checked)))
 
-        # 队列里每条都是入队那一刻的快照；写之前按它自己的星 + 转发器重取一次，
-        # 否则改完频率直接写入，落盘还是第一次入队的数（本次 bug 的根因）。
         try:
             changed, missing = refresh_entry_freqs(self._all_sats(), sel, self.sat)
-        except Exception as e:                      # 刷新失败不能挡住写入
+        except Exception as e:
             log_line("QUEUE", f"refresh failed: {type(e).__name__}: {e}")
             changed, missing = 0, []
 
         if missing:
-            messagebox.showwarning(
-                tr("频率"), tr("这 {n} 段找不到对应的卫星，沿用原频率：\n\n{p}")
-                .format(n=len(missing), p="\n".join(f"    {m}" for m in missing[:8])))
+            QMessageBox.warning(
+                self, tr("频率"),
+                tr("这 {n} 段找不到对应的卫星，沿用原频率：\n\n{p}").format(
+                    n=len(missing), p="\n".join(f"    {m}" for m in missing[:8])))
         for q in sel:
             log_line("QUEUE", "  {n:<16} {d:.4f} ↓  {u:.4f} ↑  {c}".format(
                 n=str(getattr(q, "name", ""))[:16],
@@ -2665,8 +2606,6 @@ class Tool(tk.Tk):
         if changed:
             log_line("QUEUE", tr("已按当前转发器刷新 {n} 段频率").format(n=changed))
 
-        # 自定义频点没有落在 sat.transponders 里，上面只能按星级默认兜底；
-        # 对"当前这颗星 + 当前这条转发器"的条目，以界面上的值为准。
         try:
             tr_now = self.sel_trans()
             cur_norad = getattr(self.sat, "norad", None)
@@ -2679,24 +2618,15 @@ class Tool(tk.Tk):
         except Exception as e:
             log_line("QUEUE", f"custom trans refresh skipped: {type(e).__name__}: {e}")
 
-        # 闸门按"这几段有没有下行频点"判，不按 sat.known 判：频点表里的星和
-        # 操作员手动填出来的星走同一条路，两种都要有真数值才放行；0 写进表里
-        # 固件会按 0 Hz 拍，等于发一张废表。
         nofreq = [q for q in sel if not getattr(q, "freq10", 0)]
         if nofreq:
             self._set_status(
-                tr("{n} 段没有下行频点：请先填下行 MHz 并重算过境").format(n=len(nofreq)),
-                "error")
+                tr("{n} 段没有下行频点：请先填下行 MHz 并重算过境").format(n=len(nofreq)), "error")
             return
 
-        # 条数上限是条目区的物理上限（16 + 102×40 = 0x1000），真正决定
-        # "装不装得下"的是字节数，不是趟数：10 s 一条 946 B、5 s 一条
-        # 1,846 B，同一张 64 KiB 表区能装的趟数差一倍。所以这里按
-        # table_used() 的**实际**占用判，超了就从末尾（最晚的那趟）开始
-        # 去掉，并把具体去掉哪几趟摆给操作员看。
         if len(sel) > core.DPH_PASS_MAX:
-            messagebox.showerror(
-                tr("过境"), tr("超过 {m} 条：条目区只放 {m} 条").format(m=core.DPH_PASS_MAX))
+            QMessageBox.critical(
+                self, tr("过境"), tr("超过 {m} 条：条目区只放 {m} 条").format(m=core.DPH_PASS_MAX))
             return
         keep = core.fit_keep(sel)
         if keep < len(sel):
@@ -2713,19 +2643,18 @@ class Tool(tk.Tk):
                 used=f"{used:,}", cap=f"{core.DPH_REGION:,}", over=f"{used - core.DPH_REGION:,}",
                 d=len(drop), left=len(sel) - len(drop),
                 fits=f"{core.table_used(sel[:keep]):,}", lines=lines)
-            if not messagebox.askyesno(tr("表格超了"), msg):
+            if QMessageBox.question(self, tr("表格超了"), msg, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
                 return
             for q in drop:
                 self.checked.discard(id(q))
                 self.queue = [x for x in self.queue if x is not q]
             self.queue_update()
-            self.show_passes(self.passes)   # 树里的勾会跟着消掉
+            self.show_passes(self.passes)
             sel = sel[:keep]
-            self.lbl_status.config(
-                text=tr("去掉 {d} 趟 · {s} 趟 {b} B").format(
-                    d=len(drop), s=len(sel), b=f"{core.table_used(sel):,}"), fg=ACC)
+            self._set_status(tr("去掉 {d} 趟 · {s} 趟 {b} B").format(
+                d=len(drop), s=len(sel), b=f"{core.table_used(sel):,}"), "info")
             if not sel:
-                messagebox.showerror(tr("过境"), tr("一趟都装不下：调大间隔"))
+                QMessageBox.critical(self, tr("过境"), tr("一趟都装不下：调大间隔"))
                 return
 
         p = self.params()
@@ -2733,8 +2662,6 @@ class Tool(tk.Tk):
             return
 
         try:
-            # 上行/哑音也按选中的那条走：选 SSTV（无上行）时别把中继的 145.990
-            # 和 67 Hz 一起写进表，选语音直通时也别写成中继的上行。
             tr0 = self.sel_trans()
             if tr0:
                 up10, ctcss10 = tr0.up10, tr0.ctcss10
@@ -2743,16 +2670,9 @@ class Tool(tk.Tk):
                 up_tone = getattr(self.sat, "up_tone", 0.0) or 0.0
                 up10 = int(round(up_mhz * 1e6 / 10)) if up_mhz else 0
                 ctcss10 = int(round(up_tone * 10)) if up_tone else 0
-
-            # 频率三元组已经在上面 refresh_entry_freqs() 里逐条重取过了
-            # （留在这里的只有"空表兜底"用的 up10/ctcss10 默认值）。
-
-            # 样点是按 recalc 那一刻的 step 算出来的；这里如果直接用输入框当前值，
-            # 用户改完间隔没重新计算就写表 → 表里 step 字段和样点实际间隔不符，
-            # 固件按错误步长外推，整条多普勒曲线时间轴翻倍。优先用样点自带的。
             step_ms = sel[0].step_ms if getattr(sel[0], "step_ms", None) else int(round(p[4] * 1000))
             if any(getattr(q, "step_ms", step_ms) != step_ms for q in sel):
-                messagebox.showwarning(tr("采样间隔"), tr("过境不是同一次算的，先点「计算」"))
+                QMessageBox.warning(self, tr("采样间隔"), tr("过境不是同一次算的，先点「计算」"))
                 return
             tz = self._tz_hours()
             table = core.build_table(sel, tr0.freq10 if tr0 else self.sat.freq10,
@@ -2761,36 +2681,20 @@ class Tool(tk.Tk):
                                      up10=up10, ctcss10=ctcss10,
                                      tz_hours=tz)
         except Exception as e:
-            # 以前只接 ValueError：struct.error / 索引错 / 内存错全都会冒进
-            # Tk 回调里被打包吞掉，表现是"按钮点了没反应，一个字节没写"。
-            messagebox.showerror(tr("表格"), f"{type(e).__name__}: {e}")
+            QMessageBox.critical(self, tr("表格"), f"{type(e).__name__}: {e}")
             return
 
-        # guard 之前裸写在 Tk 回调里：上一版 FLASH_VOICE_PACK 盖住了表区，
-        # guard 抛 ValueError 直接进 Tk 回调被吞掉 —— 现场表现是"点写入电台
-        # 毫无反应，一个字节没写、也没有任何弹窗"。现在两层：常量已改对，
-        # 这里再兜住，万一以后再有人把禁区写歪，至少能看见话。
         try:
             sectors = core.erase_plan(len(table))
             for a in sectors:
                 core.guard(a, core.DPH_SECTOR)
-            # 向上取整，不是"商加一"：表长 = 0x1000 + 6×总样点数，所以它真的
-            # 可能正好是 4 KiB 的整数倍（总样点 10240 → 整 64 KiB，而 fit_keep
-            # 用的是"超过才丢"，等号放行）。原来那句 //4096+1 在这种表上多数出
-            # 一个扇区，guard(0x172000) 判越界，满容表被自己的地址自检拒写，
-            # 弹出来的还是"地址自检没通过，一个字节都没写"这种看不出原因的话。
             for i in range((len(table) + core.DPH_SECTOR - 1) // core.DPH_SECTOR):
                 core.guard(core.TABLE_START + i * core.DPH_SECTOR, core.DPH_SECTOR)
         except Exception as e:
-            messagebox.showerror(tr("表格"), tr("地址自检失败，未写入：{e}").format(e=e))
+            QMessageBox.critical(self, tr("表格"), tr("地址自检失败，未写入：{e}").format(e=e))
             return
 
-        # 二次确认：这个按钮一按下去就是擦掉若干个扇区再重写表头，以前它和
-        # 「加入待写」紧挨着，误点等于直接毁掉电台里现有的表（U-P-12）。
-        # 文案里写清要擦几个扇区、写几段，长过境的插值告警也一并带出来。
         warn = core.validate_warnings(table)
-        # 写之前把每段要写的频率摆出来：以前只有一个"卫星 ISS"，操作员看不出
-        # 写进去的是中继 437.800 还是 SSTV 437.550，选错了也不会有任何提示。
         heads = []
         for q in sel[:12]:
             heads.append(tr("写入：{name} · {f} MHz · {t} · {h}（10 Hz 单位）").format(
@@ -2800,47 +2704,53 @@ class Tool(tk.Tk):
                 h=f"{q.freq10:,}"))
         if len(sel) > 12:
             heads.append(tr("…… 另有 {n} 段，频率同上表").format(n=len(sel) - 12))
-        # 以前这里写的是 len(table) —— 那是**字节数**，184 段表会显示成
-        # "写入 6328 段过境"，谁看了都以为算错了。段数是 len(sel)，字节数
-        # 单独标出来；擦除量写"整块"，因为 erase_plan 就是恒擦满表区。
         msg = tr("擦除 {s} 扇区 / {k} KiB，写入 {n} 段 / {b} B\n卫星 {sat}    串口 {port}    时区 {tz}\n\n{heads}\n\n原有表整块替换，过程中不要断电。\n\n写入？").format(
             s=len(sectors), k=len(sectors) * 4, n=len(sel), b=f"{len(table):,}",
             sat=self.sat.name[:16], port=port, tz=tz_label(tz), heads="\n".join(heads))
-        if self.var_unlock.get():
+        if self.chk_unlock.isChecked():
             msg += tr("\n\n已勾选「允许擦除表区」：先借擦除额度，整块清空后再写。不可恢复。")
         if warn:
             msg = tr("注意：\n· {w}\n\n{m}").format(w="\n· ".join(warn), m=msg)
-        if not messagebox.askyesno(tr("写入电台 · 确认"), msg, default="no"):
-            self.lbl_status.config(text=tr("已取消"), fg=DIM)
+        if QMessageBox.question(self, tr("写入电台 · 确认"), msg, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            self._set_status(tr("已取消"), "info")
             return
 
         self.cfg["port"] = port
         self.save_cfg()
-
         self._set_busy(True)
         self._set_status(tr("正在连接串口…"), "info")
-        threading.Thread(target=self._writer,
-                         args=(port, table, sectors, bool(self.var_unlock.get()), tz),
-                         daemon=True).start()
+        threading.Thread(
+            target=self._writer,
+            args=(port, table, sectors, bool(self.chk_unlock.isChecked()), tz),
+            daemon=True,
+        ).start()
+
+    def _on_write_progress(self, text, pct):
+        self.prog.setValue(pct)
+        self._set_status(f"{text} ({pct}%)", "info")
+
+    def _on_write_done(self, text, level):
+        self._set_status(text, level)
+
+    def _on_write_finished(self):
+        self._set_busy(False)
+        self.prog.setValue(0)
 
     def _writer(self, port, table, sectors, allow_unlock=False, tz_hours=None):
         notes = {}
+
         def tick(text, done, total):
             pct = int(round(100 * done / max(1, total)))
-            try:
-                self.after(0, lambda: (self.prog.configure(value=pct),
-                                       self._set_status(f"{text} ({pct}%)", "info")))
-            except (tk.TclError, RuntimeError):
-                pass
+            self._bridge.write_progress.emit(text, pct)
+
         try:
             st = radio_write(port, table, allow_unlock=allow_unlock,
                              tick=tick, notes=notes, tz_hours=tz_hours)
-            try:
-                self.after(0, lambda: self._set_status(
-                    tr("✓ 完成 · {n} 字节 · {s} 扇区{fw}").format(
-                        n=st['len'], s=st['sectors'], fw=notes.get('fw', '')), "ok"))
-            except (tk.TclError, RuntimeError):
-                pass
+            self._bridge.write_done.emit(
+                tr("✓ 完成 · {n} 字节 · {s} 扇区{fw}").format(
+                    n=st['len'], s=st['sectors'], fw=notes.get('fw', '')),
+                "ok",
+            )
         except Exception as e:
             msg = str(e)
             low = msg.lower()
@@ -2853,31 +2763,18 @@ class Tool(tk.Tk):
             else:
                 hint = ""
             log_line("FAIL", msg.replace(chr(10), " / "))
-            try:
-                self.after(0, lambda: self._set_status(
-                    tr("✗ {msg}{hint}").format(msg=msg, hint=hint), "error"))
-            except (tk.TclError, RuntimeError):
-                pass
+            self._bridge.write_done.emit(
+                tr("✗ {msg}{hint}").format(msg=msg, hint=hint), "error")
         finally:
-            try:
-                self.after(0, lambda: (self._set_busy(False),
-                                       self.prog.configure(value=0)))
-            except (tk.TclError, RuntimeError):
-                pass
+            self._bridge.write_finished.emit()
 
-if __name__ == "__main__":
-    # 打包成 exe 之后这是窗口程序：起不来时屏幕上什么都不会留，
-    # "双击没反应"分不清是没启动、启动后崩了、还是被杀软拦了。
-    # 所以先落一行"我起来了"（带 Python 版本与数据目录），再把崩溃的
-    # 完整 traceback 写进同一个文件 —— 日志里没有这一行，就等于进程
-    # 从没起来过，对方只需要把 logs\pc-*.log 发回来即可定位。
+
+def main():
     import traceback
 
     log_line("start", tr("{app} v{v} BG0FPJ · F4HWN SSTV · 打包={frozen} · py={py} · 数据目录={dir}").format(
         app=tr(APP_NAME), v=APP_VERSION, frozen=getattr(sys, 'frozen', False),
         py=sys.version.split()[0], dir=DATA_DIR))
-    # 任务栏按 AppUserModelID 认人：不给的话 Windows 把窗口归到 python.exe / 解包器
-    # 名下，任务栏图标就退回默认那只。显式报一个身份，分组和图标都归自己。
     if sys.platform == "win32":
         try:
             import ctypes
@@ -2886,9 +2783,17 @@ if __name__ == "__main__":
         except Exception as e:
             log_line("warn", tr("AppUserModelID 设置失败：{e}").format(e=e))
     try:
-        Tool().mainloop()
+        app = QApplication(sys.argv)
+        app.setStyleSheet(DARK_QSS)
+        win = Tool()
+        win.show()
+        sys.exit(app.exec())
     except SystemExit:
         raise
-    except BaseException:                       # noqa: BLE001 - 就是要兜住所有
+    except BaseException:
         log_line("fatal", traceback.format_exc())
         raise
+
+
+if __name__ == "__main__":
+    main()

@@ -107,14 +107,10 @@ if [ "$CTRL" = "11" ]; then
 import io, sys
 path = sys.argv[1]
 s = io.open(path, encoding='utf-8').read()
-# 74 条 9 页那一版（doppler_layout.h:27-29）：
-#   { 1, 0, 2, 126, 31, "ST $*s" }     ← 上行亚音，align=2 右对齐
-#   { 1, 0, 0, 8, 38, "VEL $H" }       ← 径向速度
-#   { 1, 0, 2, 126, 38, "BW $-" }      ← 步进/带宽
-# 把 "ST $*s" 拖到 x=8 y=38 并改成左对齐，正压在 "VEL $H" 身上 —— 必然报重叠。
-old = '{ 1, 0, 2, 126, 31, "ST $*s" },'
+# 当前 79 条 9 页版（doppler_layout.h）：把 "$*s" 拖到 x=7 y=41（正压在 "$H km/s" 上）
+old = '{ 1, 0, 0, 114, 35, "$*s" },'
 assert s.count(old) == 1, s.count(old)
-s = s.replace(old, '{ 1, 0, 0, 8, 38, "ST $*s" },')
+s = s.replace(old, '{ 1, 0, 0, 7, 41, "$*s" },')
 # 再把预听页/尾音页的 TX $Y 整条删掉（E4：手机接管时不该出现 TX 行）。
 for pg in (7, 8):
     old = '{ %d, 0, 0, 5, 22, "TX $Y" },\n' % pg
@@ -226,8 +222,8 @@ elif ctrl == '16':
 
 elif ctrl == '17':
     # 亚音必须早于 PA 写进芯片（doppler.c:571-574）
-    sub("        if (cur_tone10 > 0)\n            BK4819_SetCTCSSFrequency(cur_tone10);\n",
-        "        if (0)   /* [NEG-CTRL-17] 亚音不再预写进芯片 */\n            BK4819_SetCTCSSFrequency(cur_tone10);\n", 1)
+    sub("        if (active_tone10 > 0)\n            BK4819_SetCTCSSFrequency(active_tone10);\n",
+        "        if (0)   /* [NEG-CTRL-17] 亚音不再预写进芯片 */\n            BK4819_SetCTCSSFrequency(active_tone10);\n", 1)
     what = '删掉 PTT 按下时的 BK4819_SetCTCSSFrequency（亚音又晚于 PA 落地）'
 
 elif ctrl == '19':
@@ -258,6 +254,28 @@ elif ctrl == '22':
 """,
 "    /* [NEG-CTRL-22] 表项自检被删（坏表照跑：pts/data_off/freq10 随便坏） */\n", 1)
     what = '删掉 dph_load_entry 里的 dph_entry_valid 自检（坏表照跑）'
+
+elif ctrl == '23':
+    # KEY_6 功率三档环（HIGH -> MID -> LOW1）：退回旧的 (pwr+1)%3 假环（只落在 USER/LOW1/LOW2）
+    sub("""            if (pwr == OUTPUT_POWER_HIGH) pwr = OUTPUT_POWER_MID;
+            else if (pwr == OUTPUT_POWER_MID) pwr = OUTPUT_POWER_LOW1;
+            else pwr = OUTPUT_POWER_HIGH;""",
+        "            pwr = (uint8_t)((pwr + 1u) % 3u); /* [NEG-CTRL-23] 退回旧 %3 假环 */", 1)
+    what = 'KEY_6 功率环退回旧的 (OUTPUT_POWER+1)%3（落在 USER/LOW1/LOW2，切不到 MID/HIGH）'
+
+elif ctrl == '24':
+    # dph_restore_radio() 退页硬件恢复：删掉 gFlagReconfigureVfos 与回写原频
+    sub("""    if (saved_rx_freq != 0u)
+        dph_set_freq(saved_rx_freq);
+    gFlagReconfigureVfos              = true;""",
+        "    /* [NEG-CTRL-24] 退页不写回芯片原频也不置 gFlagReconfigureVfos */", 1)
+    what = '删掉 dph_restore_radio() 写回芯片原频与 gFlagReconfigureVfos（退页硬件停在卫星频）'
+
+elif ctrl == '25':
+    # dph_aos_left_sec() 跨日差：删掉 day_diff 乘 86400（明天同时间误判今日已到点）
+    sub("return day_diff * 86400 + (aos_s - (int32_t)clk_sec);",
+        "return (aos_s - (int32_t)clk_sec); /* [NEG-CTRL-25] 丢弃日期差 */", 1)
+    what = '删掉 dph_aos_left_sec() 的跨日偏移（次日过境在当天同钟点误触发自动开跑）'
 
 else:
     raise SystemExit('未知对照编号：' + ctrl)
@@ -295,6 +313,9 @@ case "$CTRL" in
     20) RUN=("s11") ;;
     21) RUN=("s12") ;;
     22) RUN=("s13") ;;
+    23) RUN=("s3") ;;
+    24) RUN=("s3") ;;
+    25) RUN=("s11") ;;
 esac
 # 注意：别写成 `[ -n "$SCEN" ] && RUN=("$SCEN")` —— MSYS bash 在 set -e 下
 # 会在这里直接退出（trace 到这一行就没了，后面 build.sh 一次都没跑）。

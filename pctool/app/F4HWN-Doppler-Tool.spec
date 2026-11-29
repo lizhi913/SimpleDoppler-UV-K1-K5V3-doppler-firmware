@@ -17,11 +17,11 @@ a = Analysis(
            # 默认视图那道"只显示业余星"的闸门读这份名单；不带进包，exe 里就
            # 只能退回频点表那 106 颗，搜得到但摆不出来。
            (os.path.join(ROOT, 'data', 'amateur_allow.json'), '.')],
-    hiddenimports=['sgp4.api', 'serial', 'serial.tools.list_ports'],
+    hiddenimports=['sgp4.api', 'serial', 'serial.tools.list_ports', 'qt_widgets'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['tkinter', '_tkinter', 'PyQt6', 'PyQt5', 'matplotlib', 'scipy', 'pandas'],
     noarchive=False,
     optimize=0,
 )

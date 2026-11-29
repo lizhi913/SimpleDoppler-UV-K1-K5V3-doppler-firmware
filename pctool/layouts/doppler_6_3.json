@@ -66,9 +66,9 @@
     {
       "text": "$R",
       "font": "tiny",
-      "x": 103,
+      "x": 126,
       "y": 12,
-      "align": "left"
+      "align": "right"
     },
     {
       "text": "BW $-",
@@ -458,7 +458,7 @@
     {
       "text": "$D dB",
       "font": "bold",
-      "x": 123,
+      "x": 126,
       "y": 32,
       "align": "right"
     },
@@ -523,7 +523,7 @@
     {
       "text": "$D dB",
       "font": "bold",
-      "x": 123,
+      "x": 126,
       "y": 32,
       "align": "right"
     },
