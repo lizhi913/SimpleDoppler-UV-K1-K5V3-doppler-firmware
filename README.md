@@ -22,9 +22,9 @@
 
 | 文件 | 大小 | 装在哪 / 注意 |
 |---|---|---|
-| `f4hwn.fusion.image.bin` + `f4hwn.fusion.assets.bin` | 118,232 B + 9,190 B | 7.0 线固件镜像 + 资源包。**必须成对写进同一个槽**，只烧 image 会黑屏（中文字模在资源包里） |
+| `f4hwn.fusion.image.bin` + `f4hwn.fusion.assets.bin` | 119,344 B + 9,190 B | 7.0 线固件镜像 + 资源包（V3.0.0，COM7 真机 12 帧实测闭环）。**必须成对写进同一个槽**，只烧 image 会黑屏（字模在资源包里）；完整发布包见 [`artifacts/发布-V3.0.0/`](artifacts/发布-V3.0.0/) |
 | `f4hwn.sstv.doppler.bin` | 107,592 B | 6.3 线最后一个交付镜像（单文件，不需 assets）。老机器/老习惯用这条 |
-| `SimpleDoppler.exe` | 28,764,458 B | Windows PC 工具，双击即用（算过境 / 生成表 / 写表 / 排版器）。不装 Python 也能跑 |
+| `SimpleDoppler.exe` | 63,315,196 B | Windows PC 工具 V3.0.0（PySide6 现代暗色仪表 UI，含极坐标天穹图与多普勒曲线），双击即用，不装 Python 也能跑 |
 | `SimpleDoppler-2.1.2.apk` | 11,976,314 B | 安卓发版包（release，versionName 2.1.2）。装手机用这个 |
 | `F4HWN-Doppler.apk` | 18,563,136 B | 安卓 debug 包，仅供调试；正式用上面那个 |
 
