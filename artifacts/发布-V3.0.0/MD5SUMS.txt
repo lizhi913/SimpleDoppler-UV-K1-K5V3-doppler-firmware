@@ -1,0 +1,4 @@
+7e8af8978e3d2a04c6890abaa6159d7b  SimpleDoppler-3.0.0-PCTool.exe
+8db645ecd8247fc22da11e88d27cb227  SimpleDoppler-3.0.0-firmware-full.bin
+8dc5ee151cef25f0b1888c4347cd0cfc  SimpleDoppler-3.0.0-firmware-image.bin
+aa3dcba8e034904bdadabce63442ead9  SimpleDoppler-3.0.0-firmware-assets.bin

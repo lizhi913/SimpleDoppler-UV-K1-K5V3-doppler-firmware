@@ -132,7 +132,7 @@ def msg_of(cmd, payload=b""):
 
 # 产品名与版本号（与安卓 App「简单多普勒」同一套叫法；BG0FPJ 是作者，不删）。
 APP_NAME = "简单多普勒"
-APP_VERSION = "2.1.2"
+APP_VERSION = "3.0.0"
 
 # 能读写多普勒过境表的最低固件 proto（0x076A 回包第一字节）。
 # 6 = 带第二套逻辑页 + 表族命令；比它老的固件没有 0x0760/0x0762/0x0764。
@@ -1345,7 +1345,7 @@ class Tool(QMainWindow):
         lbl_credit.setObjectName("dimLabel")
         lbl_credit.setWordWrap(True)
         def _upd_credit():
-            lbl_credit.setText(tr("{app} v{v}\nF4HWN SSTV v6.3.0 · BG0FPJ").format(
+            lbl_credit.setText(tr("{app} v{v}\nF4HWN Fusion v7.0.0 · BG0FPJ").format(
                 app=tr(APP_NAME), v=APP_VERSION))
         _upd_credit()
         self._lang_hooks.append(_upd_credit)
@@ -2772,7 +2772,7 @@ class Tool(QMainWindow):
 def main():
     import traceback
 
-    log_line("start", tr("{app} v{v} BG0FPJ · F4HWN SSTV · 打包={frozen} · py={py} · 数据目录={dir}").format(
+    log_line("start", tr("{app} v{v} BG0FPJ · F4HWN Fusion · 打包={frozen} · py={py} · 数据目录={dir}").format(
         app=tr(APP_NAME), v=APP_VERSION, frozen=getattr(sys, 'frozen', False),
         py=sys.version.split()[0], dir=DATA_DIR))
     if sys.platform == "win32":
