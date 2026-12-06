@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import math
-from PySide6.QtCore import Qt, QPointF, QRectF
+from PySide6.QtCore import Qt, QPointF, QRectF, QTimer
 from PySide6.QtGui import (
     QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QBrush,
 )
@@ -480,3 +480,54 @@ class DopplerCurveWidget(QWidget):
         qp.drawText(QRectF(ml, mt + ph + 3, 60, 16), Qt.AlignLeft, "AOS 0s")
         qp.drawText(QRectF(ml + pw - 80, mt + ph + 3, 80, 16), Qt.AlignRight,
                     f"LOS {int(self._dur // 60)}:{int(self._dur % 60):02d}")
+
+
+class SpinnerWidget(QWidget):
+    """Lightweight animated arc spinner for background loading states."""
+
+    def __init__(self, size: int = 16, parent=None):
+        super().__init__(parent)
+        self._size = max(12, int(size))
+        self._angle = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
+        self.setFixedSize(self._size, self._size)
+        self.setVisible(False)
+
+    def start(self):
+        self.setVisible(True)
+        if not self._timer.isActive():
+            self._timer.start()
+        self.update()
+
+    def stop(self):
+        if self._timer.isActive():
+            self._timer.stop()
+        self.setVisible(False)
+
+    def is_running(self) -> bool:
+        return self._timer.isActive()
+
+    def _tick(self):
+        self._angle = (self._angle + 24) % 360
+        self.update()
+
+    def paintEvent(self, _ev):
+        qp = QPainter(self)
+        qp.setRenderHint(QPainter.Antialiasing, True)
+        pen_w = max(2.0, self._size * 0.14)
+        margin = pen_w / 2.0 + 1.0
+        rect = QRectF(margin, margin, self._size - 2 * margin, self._size - 2 * margin)
+
+        # Subtle background track
+        bg_pen = QPen(QColor("#30363D"), pen_w)
+        bg_pen.setCapStyle(Qt.RoundCap)
+        qp.setPen(bg_pen)
+        qp.drawEllipse(rect)
+
+        # Animated foreground arc (270 degrees)
+        fg_pen = QPen(QColor("#58A6FF"), pen_w)
+        fg_pen.setCapStyle(Qt.RoundCap)
+        qp.setPen(fg_pen)
+        qp.drawArc(rect, int((-self._angle) * 16), -270 * 16)
