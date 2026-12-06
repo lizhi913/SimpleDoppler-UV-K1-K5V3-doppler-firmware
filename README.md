@@ -14,7 +14,7 @@
 - 三端同一份表格式，PC 与 App 都能写表；表写进去以后电台独立跑。
 - 本项目代码主要由 AI 按作者（BG0FPJ）的规格编写，欢迎提 issue / PR。
 
-<img width="1920" alt="界面" src="https://github.com/user-attachments/assets/7af596f6-f281-4aa7-af35-4a0ff32bbc14" />
+<img width="1917" height="1008" alt="image" src="https://github.com/user-attachments/assets/9be64fc7-2620-4bbd-9be2-b5245aaa5054" />
 
 ## 装哪个
 
