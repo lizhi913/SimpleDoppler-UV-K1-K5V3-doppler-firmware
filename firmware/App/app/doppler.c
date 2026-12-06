@@ -40,6 +40,7 @@ static uint8_t      cur_idx        = 0;
 /* Timing & step */
 static int32_t      elapsed_ms     = 0;
 static int32_t      step_ms_acc    = 0;
+static uint32_t     tune_idle_ms   = 0;
 static uint32_t     last_freq      = 0;
 static uint32_t     tune_count     = 0;
 static uint32_t     uptime_10ms    = 0;
@@ -121,6 +122,7 @@ static void dph_set_freq(uint32_t freq10)
         return;
     BK4819_SetFrequency(freq10);
     last_freq = freq10;
+    tune_idle_ms = 0u;
     tune_count++;
 }
 
@@ -134,6 +136,20 @@ static void dph_tune_safe(uint32_t freq10)
     if (ptt_down || so50_tx || gCurrentFunction == FUNCTION_TRANSMIT)
         return;
     dph_set_freq(freq10);
+}
+
+/* Periodic PLL retune: retune immediately when Doppler drifts >= 100 Hz
+ * (10 x 10 Hz, ~1 Hz/s on UHF near TCA), or at least once per sample period
+ * step_ms on slow/peak segments so PLL never lags behind the curve. */
+static void dph_tune_periodic(uint32_t freq10)
+{
+    if (last_freq != 0u) {
+        int32_t df = (int32_t)freq10 - (int32_t)last_freq;
+        uint32_t max_idle = cur_entry.step_ms ? cur_entry.step_ms : DPH_STEP_MS_MIN;
+        if (df > -10 && df < 10 && tune_idle_ms < max_idle)
+            return;
+    }
+    dph_tune_safe(freq10);
 }
 
 static bool dph_tx_allowed(void)
@@ -255,51 +271,61 @@ static int32_t dph_sample_offset(uint16_t idx)
     return dph_sample_off_hz(idx) / 10;
 }
 
-static void dph_read_sample(int32_t el_ms, uint8_t pt[8])
+static int32_t dph_decode_field(const uint8_t *pt, uint8_t field)
 {
-    uint8_t psz = dph_pt_size();
-    if (!hdr_valid || cur_entry.pts == 0) {
-        memset(pt, 0, 8);
-        pt[2] = cur_entry.max_el;
-        return;
+    switch (field) {
+        case 0: return (int32_t)(int16_t)((uint16_t)pt[0] | ((uint16_t)pt[1] << 8));
+        case 1: return (int32_t)pt[2];
+        case 2: return (int32_t)((uint16_t)pt[3] | ((uint16_t)pt[4] << 8));
+        case 3: return (int32_t)(int8_t)pt[5];
+        default: return (int32_t)((uint16_t)pt[6] | ((uint16_t)pt[7] << 8));
     }
+}
+
+/* Unified linear interpolation for sample fields (0=off_hz, 1=el, 2=rng, 3=rate, 4=az). */
+static int32_t dph_sample_field(int32_t el_ms, uint8_t field)
+{
+    if (!hdr_valid || cur_entry.pts == 0)
+        return (field == 1u) ? (int32_t)cur_entry.max_el : 0;
+    if (field == 4u && hdr.version < 6u)
+        return 0;
     if (el_ms < 0) el_ms = 0;
+    uint8_t psz = dph_pt_size();
     uint32_t step = cur_entry.step_ms ? cur_entry.step_ms : DPH_STEP_MS_MIN;
     uint32_t idx = (uint32_t)el_ms / step;
-    if (idx >= cur_entry.pts)
+    uint32_t rem = (uint32_t)el_ms % step;
+    uint8_t buf[16];
+    if (idx >= (uint32_t)(cur_entry.pts - 1u)) {
         idx = (uint32_t)(cur_entry.pts - 1u);
-    PY25Q16_ReadBuffer(cur_entry.data_off + idx * psz, pt, psz);
+        PY25Q16_ReadBuffer(cur_entry.data_off + idx * psz, buf, psz);
+        return dph_decode_field(buf, field);
+    }
+    PY25Q16_ReadBuffer(cur_entry.data_off + idx * psz, buf, (uint16_t)(psz * 2u));
+    int32_t a = dph_decode_field(buf, field);
+    if (rem == 0u)
+        return a;
+    int32_t b = dph_decode_field(buf + psz, field);
+    int32_t d = b - a;
+    if (field == 4u) {
+        if (d > 180) d -= 360;
+        else if (d < -180) d += 360;
+    }
+    if (step > 16384u) {
+        rem >>= 2;
+        step >>= 2;
+    }
+    int32_t v = a + (d * (int32_t)rem) / (int32_t)step;
+    if (field == 4u) {
+        if (v < 0) v += 360;
+        else if (v >= 360) v -= 360;
+    }
+    return v;
 }
 
-static uint8_t dph_sample_el(int32_t el_ms)
-{
-    uint8_t pt[8];
-    dph_read_sample(el_ms, pt);
-    return pt[2];
-}
-
-static uint16_t dph_sample_rng(int32_t el_ms)
-{
-    uint8_t pt[8];
-    dph_read_sample(el_ms, pt);
-    return (uint16_t)pt[3] | ((uint16_t)pt[4] << 8);
-}
-
-static int8_t dph_sample_rate(int32_t el_ms)
-{
-    uint8_t pt[8];
-    dph_read_sample(el_ms, pt);
-    return (int8_t)pt[5];
-}
-
-static uint16_t dph_sample_az(int32_t el_ms)
-{
-    if (!hdr_valid || cur_entry.pts == 0 || hdr.version < 6u)
-        return 0;
-    uint8_t pt[8];
-    dph_read_sample(el_ms, pt);
-    return (uint16_t)pt[6] | ((uint16_t)pt[7] << 8);
-}
+static uint8_t  dph_sample_el(int32_t el_ms)   { return (uint8_t)dph_sample_field(el_ms, 1u); }
+static uint16_t dph_sample_rng(int32_t el_ms)  { return (uint16_t)dph_sample_field(el_ms, 2u); }
+static int8_t   dph_sample_rate(int32_t el_ms) { return (int8_t)dph_sample_field(el_ms, 3u); }
+static uint16_t dph_sample_az(int32_t el_ms)   { return (uint16_t)dph_sample_field(el_ms, 4u); }
 
 static int32_t dph_cur_off_hz(void)
 {
@@ -309,25 +335,15 @@ static int32_t dph_cur_off_hz(void)
         return dph_sample_off_hz(0);
     if (phase != DPH_PHASE_RUN && phase != DPH_PHASE_POST)
         return 0;
-    int32_t el = elapsed_ms < 0 ? 0 : elapsed_ms;
-    uint32_t step = cur_entry.step_ms ? cur_entry.step_ms : DPH_STEP_MS_MIN;
-    uint32_t idx = (uint32_t)el / step;
-    if (idx >= cur_entry.pts)
-        idx = (uint32_t)(cur_entry.pts - 1u);
-    return dph_sample_off_hz((uint16_t)idx);
+    return dph_sample_field(elapsed_ms, 0u);
 }
 
 static uint32_t dph_rx_freq_at(int32_t el_ms)
 {
     if (!hdr_valid || cur_entry.pts == 0)
         return cur_entry.freq10;
-    if (el_ms <= 0)
-        return (uint32_t)((int32_t)cur_entry.freq10 + dph_sample_offset(0));
-    uint32_t step = cur_entry.step_ms ? cur_entry.step_ms : DPH_STEP_MS_MIN;
-    uint32_t idx = (uint32_t)el_ms / step;
-    if (idx >= cur_entry.pts)
-        idx = (uint32_t)(cur_entry.pts - 1u);
-    return (uint32_t)((int32_t)cur_entry.freq10 + dph_sample_offset((uint16_t)idx));
+    int32_t off_hz = (el_ms <= 0) ? dph_sample_off_hz(0) : dph_sample_field(el_ms, 0u);
+    return (uint32_t)((int32_t)cur_entry.freq10 + (off_hz / 10));
 }
 
 static uint32_t dph_ymd_to_days(uint32_t yr, uint32_t mo, uint32_t dy)
@@ -758,7 +774,7 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
         return;
     }
 
-    if (!bKeyPressed && !bKeyHeld)
+    if (!bKeyPressed)
         return;
 
     if (info_mode) {
@@ -938,6 +954,16 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
             if (next_ms < 0) next_ms = 0;
             if (total_ms > 0 && next_ms > total_ms - 1) next_ms = total_ms - 1;
             elapsed_ms = next_ms;
+            step_ms_acc = 0;
+            dph_tune_safe(dph_rx_freq_at(elapsed_ms));
+            gUpdateDisplay = true;
+        } else if (phase == DPH_PHASE_POST && Key == KEY_UP && hdr_valid) {
+            int32_t step_ms = step_override_ms ? (int32_t)step_override_ms : 1000;
+            elapsed_ms = (elapsed_ms > step_ms) ? (elapsed_ms - step_ms) : 0;
+            step_ms_acc = 0;
+            post_idle_10ms = 0;
+            phase = DPH_PHASE_RUN;
+            dph_set_squelch(true);
             dph_tune_safe(dph_rx_freq_at(elapsed_ms));
             gUpdateDisplay = true;
         }
@@ -999,17 +1025,17 @@ void DOPPLER_Tick10ms(void)
     if (phase == DPH_PHASE_RUN) {
         elapsed_ms += 10;
         step_ms_acc += 10;
+        tune_idle_ms += 10u;
         int32_t total_ms = (int32_t)cur_entry.dur_s * 1000;
-        uint32_t step_iv = step_override_ms ? step_override_ms : 1000u;
         if (total_ms > 0 && elapsed_ms >= total_ms) {
             elapsed_ms = total_ms - 1;
             phase = DPH_PHASE_POST;
             post_idle_10ms = 0;
             dph_tune_safe(dph_rx_freq_at(elapsed_ms));
             gUpdateDisplay = true;
-        } else if ((uint32_t)step_ms_acc >= step_iv) {
+        } else if (step_ms_acc >= 200) {
             step_ms_acc = 0;
-            dph_tune_safe(dph_rx_freq_at(elapsed_ms));
+            dph_tune_periodic(dph_rx_freq_at(elapsed_ms));
             gUpdateDisplay = true;
         }
     } else if (phase == DPH_PHASE_POST) {
@@ -1177,7 +1203,13 @@ static void DPH_Progress(uint8_t x0, int16_t y)
     if (phase == DPH_PHASE_RUN || phase == DPH_PHASE_POST) {
         uint8_t pct = DPH_ProgressPct();
         uint8_t fill = (uint8_t)((pct * 85u) / 100u);
-        UI_DrawRectangleBuffer(gFrameBuffer, x0, y, (int16_t)(x0 + 88u), (int16_t)(y + 6), true);
+        int16_t x1 = (int16_t)(x0 + 88u);
+        int16_t y1 = (int16_t)(y + 6);
+        UI_DrawRectangleBuffer(gFrameBuffer, x0, y, x1, y1, true);
+        PutPixel(x0, (uint8_t)y, false);
+        PutPixel((uint8_t)x1, (uint8_t)y, false);
+        PutPixel(x0, (uint8_t)y1, false);
+        PutPixel((uint8_t)x1, (uint8_t)y1, false);
         for (uint8_t dx = 0; dx < fill; dx++) {
             UI_DrawLineBuffer(gFrameBuffer, (int16_t)(x0 + 2u + dx), y + 2, (int16_t)(x0 + 2u + dx), y + 4, true);
         }
@@ -1398,6 +1430,44 @@ static void DPH_TriAuto(void)
     }
 }
 
+static void DPH_InvertTopBar(void)
+{
+    for (uint8_t x = 0; x < LCD_WIDTH; x++) {
+        gFrameBuffer[0][x] ^= 0x7Fu;
+    }
+}
+
+static void DPH_DrawChrome(uint8_t page)
+{
+    switch (page) {
+        case 0: /* READY */
+            DPH_InvertTopBar();
+            UI_DrawLineBuffer(gFrameBuffer, 0, 27, 127, 27, true);
+            UI_DrawLineBuffer(gFrameBuffer, 0, 46, 127, 46, true);
+            break;
+        case 1: /* RUN */
+            UI_DrawLineBuffer(gFrameBuffer, 0, 19, 127, 19, true);
+            break;
+        case 2: /* DONE */
+            DPH_InvertTopBar();
+            UI_DrawLineBuffer(gFrameBuffer, 0, 25, 127, 25, true);
+            UI_DrawLineBuffer(gFrameBuffer, 0, 46, 127, 46, true);
+            break;
+        case 3: /* EMPTY */
+            DPH_InvertTopBar();
+            UI_DrawLineBuffer(gFrameBuffer, 0, 46, 127, 46, true);
+            break;
+        case 7: /* PRE-LISTEN */
+        case 8: /* POST-LISTEN */
+            DPH_InvertTopBar();
+            UI_DrawLineBuffer(gFrameBuffer, 0, 26, 127, 26, true);
+            UI_DrawLineBuffer(gFrameBuffer, 0, 46, 127, 46, true);
+            break;
+        default:
+            break;
+    }
+}
+
 static void DPH_DrawPage(uint8_t page)
 {
     char buf[48];
@@ -1441,12 +1511,15 @@ static void DPH_DrawPage(uint8_t page)
             }
         }
     }
+    DPH_DrawChrome(page);
 }
 
 static void DPH_DrawCal(void)
 {
     char buf[24];
     UI_PrintStringSmallBold("TIME CALIBRATE", 0, 127, 0);
+    DPH_InvertTopBar();
+    UI_DrawRectangleBuffer(gFrameBuffer, 10, 13, 117, 42, true);
     char d[15];
     for (uint8_t i = 0; i < 14; i++)
         d[i] = (i < cal_digit_cnt) ? (char)('0' + cal_digits[i]) : '_';
@@ -1455,16 +1528,19 @@ static void DPH_DrawCal(void)
     UI_PrintStringSmallBold(buf, 0, 127, 2);
     sprintf(buf, "%.2s:%.2s:%.2s", d + 8, d + 10, d + 12);
     UI_PrintStringSmallBold(buf, 0, 127, 4);
-    GUI_DisplaySmallest("*:DEL  M:OK  EXIT:ESC", 22, 50, false, true);
+    UI_DrawLineBuffer(gFrameBuffer, 0, 46, 127, 46, true);
+    GUI_DisplaySmallest("*:DEL  M:OK  EXIT:ESC", 22, 49, false, true);
 }
 
 static void DPH_DrawInfo(void)
 {
-    UI_PrintStringSmallBold("SimpleDoppler V3", 0, 127, 0);
+    UI_PrintStringSmallBold("SimpleDoppler", 0, 127, 0);
+    DPH_InvertTopBar();
     UI_PrintStringSmallNormal("Dev: BG0FPJ", 0, 127, 2);
-    UI_PrintStringSmallNormal("F4HWN " DPH_FW_TAG, 0, 127, 3);
-    GUI_DisplaySmallest("Built: " __DATE__, 28, 38, false, true);
-    GUI_DisplaySmallest("EXIT / 0: BACK", 36, 50, false, true);
+    UI_PrintStringSmallNormal("Base: F4HWN v7", 0, 127, 3);
+    GUI_DisplaySmallest("Built: " __DATE__, 28, 36, false, true);
+    UI_DrawLineBuffer(gFrameBuffer, 0, 46, 127, 46, true);
+    GUI_DisplaySmallest("EXIT / 0: BACK", 36, 49, false, true);
 }
 
 void UI_DisplayDoppler(void)

@@ -10,9 +10,9 @@
     {
       "text": "$N/$T",
       "font": "tiny",
-      "x": 126,
-      "y": 1,
-      "align": "right"
+      "x": 78,
+      "y": 49,
+      "align": "left"
     },
     {
       "text": "TX $Y",
@@ -45,7 +45,7 @@
     {
       "text": "$C",
       "font": "tiny",
-      "x": 83,
+      "x": 126,
       "y": 1,
       "align": "right"
     },
@@ -67,7 +67,7 @@
       "text": "$R",
       "font": "tiny",
       "x": 126,
-      "y": 12,
+      "y": 15,
       "align": "right"
     },
     {
@@ -132,7 +132,7 @@
       "text": "EL $E",
       "font": "tiny",
       "x": 7,
-      "y": 29,
+      "y": 32,
       "align": "left"
     },
     {
@@ -278,14 +278,14 @@
       "text": "SET CLOCK",
       "font": "bold",
       "x": 2,
-      "y": 4,
+      "y": 17,
       "align": "left"
     },
     {
       "text": "$C",
       "font": "big",
       "x": 1,
-      "y": 2,
+      "y": 16,
       "align": "center"
     },
     {
