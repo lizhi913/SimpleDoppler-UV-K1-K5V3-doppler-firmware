@@ -316,5 +316,19 @@
   "电台拒读 0x{addr:06X}（Status={st}，回包 Size=0）：这个地址不在电台认识的表区里。工具会自己试两条线（6.3 线 0x162000..0x172000、7.0 线 0x1BA000..0x1CA000），还在报这句说明这条线是探测时剩的最后一条 —— 先确认电台刷的是带过境表的固件（0x076A 能握手）。": "Radio refused to read 0x{addr:06X} (Status={st}, reply Size=0): this address is not a table region the radio knows. The tool probes both lines itself (6.3 line 0x162000..0x172000, 7.0 line 0x1BA000..0x1CA000); seeing this means the line being probed is the last one left — check that the radio runs firmware with the pass table (0x076A handshakes).",
   "两条固件线的表区都读不到（{errs}）：先确认电台刷的是带过境表的固件": "Neither firmware line's table region could be read ({errs}): check that the radio runs firmware with the pass table",
   "未知表区起点 0x{base:06X}（只认 0x{a:06X} / 0x{b:06X}）": "Unknown table region start 0x{base:06X} (only 0x{a:06X} / 0x{b:06X} are known)",
-  "表格式版本 {ver}，本工具支持 {lo}~{want}": "Table format version {ver}; this tool supports {lo}~{want}"
+  "表格式版本 {ver}，本工具支持 {lo}~{want}": "Table format version {ver}; this tool supports {lo}~{want}",
+  "正在更新星历…": "Updating TLE…",
+  "正在载入星历…": "Loading TLE…",
+  "更新星历…": "Updating TLE…",
+  "更新中…": "Updating…",
+  "星历更新失败": "TLE update failed",
+  "轨道视图": "Orbit View",
+  "定位": "Locate",
+  "定位中…": "Locating…",
+  "正在定位…": "Locating…",
+  "自动定位（优先系统定位，失败回退 IP 粗定位）": "Auto-locate (Windows Location first, fallback to IP geolocation)",
+  "定位失败，请检查系统位置权限或网络，或手动输入经纬度": "Location failed; check Windows location permission or network, or enter lat/lon manually",
+  "已定位（系统定位：{lat}, {lon}）": "Located (Windows: {lat}, {lon})",
+  "已定位（IP 粗定位 · {city}：{lat}, {lon}，可手动微调）": "Located (IP approx · {city}: {lat}, {lon}; fine-tune if needed)",
+  "已定位（IP 粗定位：{lat}, {lon}，可手动微调）": "Located (IP approx: {lat}, {lon}; fine-tune if needed)"
 }

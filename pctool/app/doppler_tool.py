@@ -24,9 +24,10 @@ from PySide6.QtWidgets import (
     QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
-from qt_widgets import DARK_QSS, DopplerCurveWidget, PolarSkyWidget
+from qt_widgets import DARK_QSS, DopplerCurveWidget, PolarSkyWidget, SpinnerWidget
 
 import doppler_core as core
+import geo_locate
 import i18n
 import radio_proto
 from i18n import tr
@@ -132,7 +133,7 @@ def msg_of(cmd, payload=b""):
 
 # 产品名与版本号（与安卓 App「简单多普勒」同一套叫法；BG0FPJ 是作者，不删）。
 APP_NAME = "简单多普勒"
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1"
 
 # 能读写多普勒过境表的最低固件 proto（0x076A 回包第一字节）。
 # 6 = 带第二套逻辑页 + 表族命令；比它老的固件没有 0x0760/0x0762/0x0764。
@@ -983,6 +984,7 @@ class _QtBridge(QObject):
     write_progress = Signal(str, int)             # (text, pct)
     write_done = Signal(str, str)                 # (text, level)
     write_finished = Signal()
+    locate_done = Signal(bool, object, object)    # (manual, LocationResult|None, err|None)
 
 
 class _CompatLineEdit(QLineEdit):
@@ -1041,6 +1043,7 @@ class Tool(QMainWindow):
         self._recalc_gen = 0
         self._ui_updating = False
         self._auto_clock_port = None
+        self._locating = False
 
         self._bridge = _QtBridge(self)
         self._bridge.sats_loaded.connect(self._on_sats_loaded)
@@ -1049,11 +1052,13 @@ class Tool(QMainWindow):
         self._bridge.write_progress.connect(self._on_write_progress)
         self._bridge.write_done.connect(self._on_write_done)
         self._bridge.write_finished.connect(self._on_write_finished)
+        self._bridge.locate_done.connect(self._on_locate_done)
 
         self.build()
         self.reload_ports(async_scan=True)
         self.load_group()
         QTimer.singleShot(150, lambda: self.load_group(force=True))
+        QTimer.singleShot(300, lambda: self._start_locate(manual=False))
 
         self._tle_timer = QTimer(self)
         self._tle_timer.timeout.connect(self._auto_refresh_tle)
@@ -1262,6 +1267,9 @@ class Tool(QMainWindow):
         lbl_ver = QLabel(f"v{APP_VERSION} · BG0FPJ")
         lbl_ver.setObjectName("badgeInfo")
         top_l.addWidget(lbl_ver)
+
+        self.tle_spinner = SpinnerWidget(16)
+        top_l.addWidget(self.tle_spinner)
 
         self.lbl_tle = QLabel()
         self.lbl_tle.setObjectName("dimLabel")
@@ -1477,11 +1485,19 @@ class Tool(QMainWindow):
             pl.addWidget(ed)
             return ed
 
-        self.e_lat = _add_param("纬度", self.cfg.get("lat", ""), 74)
-        self.e_lon = _add_param("经度", self.cfg.get("lon", ""), 80)
-        self.e_days = _add_param("天数", self.cfg.get("days", 3), 40)
-        self.e_el = _add_param("仰角°", self.cfg.get("min_el", 10.0), 44)
-        self.e_step = _add_param("间隔s", self.cfg.get("step", 10.0), 44)
+        self.e_lat = _add_param("纬度", self.cfg.get("lat", ""), 92)
+        self.e_lon = _add_param("经度", self.cfg.get("lon", ""), 96)
+
+        self.btn_locate = QPushButton()
+        self.btn_locate.setObjectName("chipBtn")
+        self._tx(self.btn_locate, "定位")
+        self.btn_locate.setToolTip(tr("自动定位（优先系统定位，失败回退 IP 粗定位）"))
+        self.btn_locate.clicked.connect(lambda: self._start_locate(manual=True))
+        pl.addWidget(self.btn_locate)
+
+        self.e_days = _add_param("天数", self.cfg.get("days", 3), 44)
+        self.e_el = _add_param("仰角°", self.cfg.get("min_el", 10.0), 54)
+        self.e_step = _add_param("间隔s", self.cfg.get("step", 10.0), 54)
 
         self.btn_calc = QPushButton()
         self.btn_calc.setObjectName("accentBtn")
@@ -1506,13 +1522,15 @@ class Tool(QMainWindow):
         rl.addWidget(pbar)
 
         # -- 3. Middle area: Pass table (top) + Instrument panel (bottom) --
-        vsplit = QSplitter(Qt.Vertical)
-        vsplit.setHandleWidth(8)
-        rl.addWidget(vsplit, 1)
+        self.vsplit = QSplitter(Qt.Vertical)
+        self.vsplit.setHandleWidth(8)
+        self.vsplit.setChildrenCollapsible(False)
+        rl.addWidget(self.vsplit, 1)
 
         # Pass list panel
         pass_card = QFrame()
         pass_card.setObjectName("card")
+        pass_card.setMinimumHeight(180)
         pcl = QVBoxLayout(pass_card)
         pcl.setContentsMargins(12, 10, 12, 10)
         pcl.setSpacing(8)
@@ -1547,6 +1565,13 @@ class Tool(QMainWindow):
         lbl_hint.setObjectName("dimLabel")
         self._tx(lbl_hint, "点表头排序")
         frow.addWidget(lbl_hint)
+
+        self.btn_toggle_inst = QPushButton()
+        self.btn_toggle_inst.setObjectName("chipBtn")
+        self._tx(self.btn_toggle_inst, "轨道视图")
+        self.btn_toggle_inst.setProperty("active", True)
+        self.btn_toggle_inst.clicked.connect(self.toggle_inst_panel)
+        frow.addWidget(self.btn_toggle_inst)
         pcl.addLayout(frow)
 
         self.pass_table = QTableWidget(0, 7)
@@ -1566,17 +1591,18 @@ class Tool(QMainWindow):
         self.pass_table.itemSelectionChanged.connect(self.on_row)
         pcl.addWidget(self.pass_table, 1)
 
-        vsplit.addWidget(pass_card)
+        self.vsplit.addWidget(pass_card)
 
         # Instrument & detail panel (3 sub-cards: Polar Sky | Doppler Curve | Pass Metrics)
-        inst_card = QFrame()
-        inst_card.setObjectName("card")
-        il = QHBoxLayout(inst_card)
-        il.setContentsMargins(12, 10, 12, 10)
-        il.setSpacing(12)
+        self.inst_card = QFrame()
+        self.inst_card.setObjectName("card")
+        self.inst_card.setMinimumHeight(170)
+        il = QHBoxLayout(self.inst_card)
+        il.setContentsMargins(10, 6, 10, 6)
+        il.setSpacing(10)
 
         self.polar = PolarSkyWidget()
-        self.polar.setFixedWidth(196)
+        self.polar.setFixedWidth(168)
         il.addWidget(self.polar)
 
         self.curve = DopplerCurveWidget()
@@ -1600,8 +1626,13 @@ class Tool(QMainWindow):
         dl.addWidget(det_scroll, 1)
         il.addWidget(det_box, 5)
 
-        vsplit.addWidget(inst_card)
-        vsplit.setSizes([280, 255])
+        self.vsplit.addWidget(self.inst_card)
+        self.vsplit.setCollapsible(0, False)
+        self.vsplit.setCollapsible(1, False)
+        self.vsplit.setStretchFactor(0, 3)
+        self.vsplit.setStretchFactor(1, 2)
+        self._saved_vsplit_sizes = [340, 210]
+        self.vsplit.setSizes(self._saved_vsplit_sizes)
 
         # -- 4. Bottom Radio Write & Queue Control Bar --
         bot = QFrame()
@@ -1809,10 +1840,12 @@ class Tool(QMainWindow):
         return merged
 
     def load_group(self, force=False):
-        self.lbl_count.setText(tr("载入…"))
+        self.lbl_count.setText(tr("更新星历…") if force else tr("载入…"))
         self.btn_tle.setEnabled(False)
-        self.lbl_tle.setText(tr("联网刷新 TLE…") if force else tr("载入 TLE…"))
-        self.lbl_tle.setStyleSheet("color: #8B949E; font-size: 12px;")
+        self.btn_tle.setText(tr("更新中…"))
+        self.tle_spinner.start()
+        self.lbl_tle.setText(tr("正在更新星历…") if force else tr("正在载入星历…"))
+        self.lbl_tle.setStyleSheet("color: #58A6FF; font-size: 12px; font-weight: 600;")
         self.tle_offline = False
         self.tle_from_cache = False
         self.tle_at = 0.0
@@ -1910,9 +1943,13 @@ class Tool(QMainWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def _on_sats_loaded(self, sats, err):
+        self.tle_spinner.stop()
         self.btn_tle.setEnabled(True)
+        self.btn_tle.setText(tr("更新 TLE"))
         if sats is None:
             self.lbl_count.setText(tr("取失败"))
+            self.lbl_tle.setText(tr("星历更新失败"))
+            self.lbl_tle.setStyleSheet("color: #F87171; font-size: 12px;")
             self._set_status(tr("卫星表失败：{err}").format(err=err or ""), "error")
             return
         self.set_sats(sats, not self.tle_offline)
@@ -2264,6 +2301,73 @@ class Tool(QMainWindow):
         self._show_freq()
         self.recalc()
 
+    # --- geolocation ------------------------------------------------
+    def _has_saved_coord(self) -> bool:
+        try:
+            la = float(self.e_lat.text().strip())
+            lo = float(self.e_lon.text().strip())
+            return -90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0
+        except (TypeError, ValueError):
+            return False
+
+    def _start_locate(self, manual: bool = False):
+        if self._locating:
+            return
+        has_coord = self._has_saved_coord()
+        allow_ip = manual or (not has_coord)
+        self._locating = True
+        if hasattr(self, "btn_locate"):
+            self.btn_locate.setEnabled(False)
+            if manual:
+                self.btn_locate.setText(tr("定位中…"))
+                self._set_status(tr("正在定位…"), "info")
+
+        def work():
+            try:
+                res = geo_locate.locate(allow_ip_fallback=allow_ip)
+                self._bridge.locate_done.emit(manual, res, None)
+            except Exception as e:
+                self._bridge.locate_done.emit(manual, None, str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_locate_done(self, manual: bool, res, err):
+        self._locating = False
+        if hasattr(self, "btn_locate"):
+            self.btn_locate.setEnabled(True)
+            self.btn_locate.setText(tr("定位"))
+        if res is None:
+            if manual:
+                self._set_status(
+                    tr("定位失败，请检查系统位置权限或网络，或手动输入经纬度"),
+                    "warn",
+                )
+            return
+        lat_s = f"{res.lat:.4f}"
+        lon_s = f"{res.lon:.4f}"
+        prev_ll = (self.cfg.get("lat"), self.cfg.get("lon"))
+        self.e_lat.setText(lat_s)
+        self.e_lon.setText(lon_s)
+        self.cfg["lat"] = float(lat_s)
+        self.cfg["lon"] = float(lon_s)
+        self.save_cfg()
+        if res.source == "windows":
+            msg = tr("已定位（系统定位：{lat}, {lon}）").format(lat=lat_s, lon=lon_s)
+        else:
+            if res.city:
+                msg = tr("已定位（IP 粗定位 · {city}：{lat}, {lon}，可手动微调）").format(
+                    city=res.city, lat=lat_s, lon=lon_s
+                )
+            else:
+                msg = tr("已定位（IP 粗定位：{lat}, {lon}，可手动微调）").format(
+                    lat=lat_s, lon=lon_s
+                )
+        self._set_status(msg, "info")
+        if prev_ll != (self.cfg["lat"], self.cfg["lon"]):
+            self.compute_next(redraw=True)
+        if self.satrec:
+            self.recalc()
+
     # --- pass calculation -------------------------------------------
     def params(self):
         raw_lat = self.e_lat.text().strip()
@@ -2350,6 +2454,20 @@ class Tool(QMainWindow):
         self.only_checked = not self.only_checked
         self._style_filter_chips()
         self.show_passes(self.passes)
+
+    def toggle_inst_panel(self):
+        showing = not self.inst_card.isVisible()
+        if not showing:
+            cur = self.vsplit.sizes()
+            if len(cur) == 2 and cur[1] > 0:
+                self._saved_vsplit_sizes = cur
+            self.inst_card.setVisible(False)
+        else:
+            self.inst_card.setVisible(True)
+            self.vsplit.setSizes(self._saved_vsplit_sizes or [340, 210])
+        self.btn_toggle_inst.setProperty("active", showing)
+        self.btn_toggle_inst.style().unpolish(self.btn_toggle_inst)
+        self.btn_toggle_inst.style().polish(self.btn_toggle_inst)
 
     def _on_header_click(self, col):
         col_keys = {1: "time", 2: "time", 3: "time", 4: "dur", 5: "el", 6: "az"}
