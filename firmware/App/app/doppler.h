@@ -105,7 +105,7 @@ typedef struct __attribute__((packed)) {
     uint16_t pad2;
 } dph_cal_t;
 
-typedef struct {
+typedef struct __attribute__((packed)) {
     uint8_t     page;
     uint8_t     font;
     uint8_t     align;

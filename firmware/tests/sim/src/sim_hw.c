@@ -288,6 +288,10 @@ void AUDIO_PlayBeep(BEEP_Type_t Beep)
     (void)Beep;
 }
 
+void BACKLIGHT_TurnOn(void)
+{
+}
+
 #include <stdarg.h>
 int sprintf_(char *buffer, const char *format, ...)
 {
