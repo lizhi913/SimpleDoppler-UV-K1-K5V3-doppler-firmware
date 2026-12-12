@@ -56,12 +56,15 @@ static struct {
     bool         info_mode;
     bool         sql_open;
     uint8_t      auto_skip_idx;
+    uint8_t      rssi_settle_10ms;
+    bool         dbm_valid;
 
-    /* 2-byte fields: offsets 26..33 (all within Thumb-1 ldrh/strh 0..62) */
+    /* 2-byte fields: offsets 28..37 (all within Thumb-1 ldrh/strh 0..62) */
     uint16_t     clk_sub_10ms;
     uint16_t     ext_tone10;
     uint16_t     cur_tone10;
     int16_t      rit_hz;
+    int16_t      last_dbm;
 
     /* 4-byte fields: offsets 32..87 (all within Thumb-1 ldr/str 0..124) */
     int32_t      elapsed_ms;
@@ -112,10 +115,13 @@ static bool sql_force_open = true;
 #define info_mode          (dph.info_mode)
 #define sql_open           (dph.sql_open)
 #define auto_skip_idx      (dph.auto_skip_idx)
+#define rssi_settle_10ms   (dph.rssi_settle_10ms)
+#define dbm_valid          (dph.dbm_valid)
 #define clk_sub_10ms       (dph.clk_sub_10ms)
 #define ext_tone10         (dph.ext_tone10)
 #define cur_tone10         (dph.cur_tone10)
 #define rit_hz             (dph.rit_hz)
+#define last_dbm           (dph.last_dbm)
 #define elapsed_ms         (dph.elapsed_ms)
 #define step_ms_acc        (dph.step_ms_acc)
 #define tune_idle_ms       (dph.tune_idle_ms)
@@ -150,18 +156,24 @@ static uint16_t crc16_ccitt(const uint8_t *data, uint32_t len)
 
 static uint32_t DPH_Tx10WithOff(int32_t off_hz);
 
+static void dph_audio_open(void)
+{
+    gEnableSpeaker = true;
+    AUDIO_AudioPathOn();
+    BK4819_SetAF(BK4819_AF_FM);
+}
+
 static void dph_set_squelch(bool open)
 {
-    if (open == sql_open)
+    if (open == sql_open && (!open || gEnableSpeaker))
         return;
     sql_open = open;
     if (open) {
-        gEnableSpeaker = true;
-        AUDIO_AudioPathOn();
-        BK4819_SetAF(BK4819_AF_FM);
+        dph_audio_open();
     } else {
         gEnableSpeaker = false;
         AUDIO_AudioPathOff();
+        BK4819_SetAF(BK4819_AF_MUTE);
     }
 }
 
@@ -177,13 +189,28 @@ static void dph_beep(BEEP_Type_t beep)
     AUDIO_PlayBeep(beep);
     gCurrentFunction = saved_fn;
     gEeprom.BEEP_CONTROL = saved_beep;
+    /* AUDIO_PlayBeep() calls BK4819_TurnsOffTones_TurnsOnRX(), which forces
+     * REG_47 AF to BK4819_AF_MUTE even when gEnableSpeaker stays true.
+     * Restore FM AF whenever forced squelch or normal RX speaker is active. */
+    if (sql_open || gEnableSpeaker)
+        dph_audio_open();
 }
 
 static void dph_set_freq(uint32_t freq10)
 {
     if (freq10 == 0 || freq10 == last_freq)
         return;
+    uint32_t prev = last_freq;
+    bool band_cross = (prev == 0u) || ((freq10 < 28000000u) != (prev < 28000000u));
+    uint32_t df = (prev == 0u) ? 0xFFFFFFFFu : ((freq10 > prev) ? (freq10 - prev) : (prev - freq10));
     BK4819_SetFrequency(freq10);
+    if (band_cross)
+        BK4819_PickRXFilterPathBasedOnFrequency(freq10);
+    if ((prev == 0u || df >= 10000u) && !ptt_down && !so50_tx && gCurrentFunction != FUNCTION_TRANSMIT) {
+        BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE, true);
+        BK4819_RX_TurnOn();
+        rssi_settle_10ms = 3u;
+    }
     last_freq = freq10;
     tune_idle_ms = 0u;
     tune_count++;
@@ -707,6 +734,8 @@ static void dph_handle_tx(bool pressed, bool is_so50)
     if (pressed) {
         if (!dph_tx_allowed()) {
             AUDIO_PlayBeep(BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL);
+            if (sql_open || gEnableSpeaker)
+                dph_audio_open();
             return;
         }
         uint16_t active_tone10 = cur_tone10;
@@ -756,11 +785,8 @@ static void dph_handle_tx(bool pressed, bool is_so50)
                 gRxTimerCountdown_500ms = 0;
                 last_freq = 0;
                 dph_set_freq(rx_f);
-                if (sql_open) {
-                    gEnableSpeaker = true;
-                    AUDIO_AudioPathOn();
-                    BK4819_SetAF(BK4819_AF_FM);
-                }
+                if (sql_open)
+                    dph_audio_open();
             }
         } else {
             ptt_down = false;
@@ -770,11 +796,8 @@ static void dph_handle_tx(bool pressed, bool is_so50)
                 gRxTimerCountdown_500ms = 0;
                 last_freq = 0;
                 dph_set_freq(rx_f);
-                if (sql_open) {
-                    gEnableSpeaker = true;
-                    AUDIO_AudioPathOn();
-                    BK4819_SetAF(BK4819_AF_FM);
-                }
+                if (sql_open)
+                    dph_audio_open();
             }
         }
         gUpdateDisplay = true;
@@ -1037,7 +1060,10 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
                 if (!ext_ctrl) {
                     auto_skip_idx = 0xFFu;
                     phase = DPH_PHASE_PRE;
-                    dph_set_squelch(sql_force_open);
+                    /* If a warning beep is queued for app.c, let the next 10 ms tick
+                     * open squelch after AUDIO_PlayBeep() finishes so AF isn't muted. */
+                    if (gBeepToPlay == BEEP_NONE)
+                        dph_set_squelch(sql_force_open);
                     dph_tune_safe(dph_rx_freq_at(0));
                 }
             }
@@ -1109,6 +1135,12 @@ void DOPPLER_Tick10ms(void)
 
     if (!active || !hdr_valid)
         return;
+
+    if (rssi_settle_10ms > 0u) {
+        rssi_settle_10ms--;
+        if (rssi_settle_10ms == 0u && !cal_mode && !info_mode)
+            gUpdateDisplay = true;
+    }
 
     if ((uptime_10ms % 20u) == 0u && !cal_mode && !info_mode)
         gUpdateDisplay = true;
@@ -1459,10 +1491,36 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
                 sprintf(tmp, "%02u/%02u", (unsigned)mo, (unsigned)dy);
                 break;
             }
-            case 'D':
-                uval = (uint32_t)(int32_t)RADIO_ClampDbm(BK4819_GetRSSI_dBm() + (gRxVfo ? dBmCorrTable[gRxVfo->Band] : 0));
+            case 'D': {
+                if (tx_now || gCurrentFunction == FUNCTION_TRANSMIT) {
+                    src = "--";
+                    break;
+                }
+                if (rssi_settle_10ms > 0u) {
+                    if (dbm_valid) {
+                        uval = (uint32_t)(int32_t)last_dbm;
+                        ufmt = "%d";
+                        goto do_u;
+                    }
+                    src = "--";
+                    break;
+                }
+                uint16_t raw = BK4819_GetRSSI();
+                if (raw == 0u) {
+                    dbm_valid = false;
+                    src = "--";
+                    break;
+                }
+                uint32_t rx_f = last_freq ? last_freq : cur_entry.freq10;
+                FREQUENCY_Band_t band = (rx_f != 0u) ? FREQUENCY_GetBand(rx_f)
+                                                     : (gRxVfo ? gRxVfo->Band : BAND6_400MHz);
+                int8_t corr = (band >= BAND1_50MHz && band < BAND_N_ELEM) ? dBmCorrTable[band] : 0;
+                last_dbm = RADIO_ClampDbm((int16_t)((raw / 2u) - 160 + corr));
+                dbm_valid = true;
+                uval = (uint32_t)(int32_t)last_dbm;
                 ufmt = "%d";
                 goto do_u;
+            }
             case 'G': uval = dph_sample_rng(elapsed_ms); goto do_u;
             case 'H': {
                 int8_t rt = dph_sample_rate(elapsed_ms);

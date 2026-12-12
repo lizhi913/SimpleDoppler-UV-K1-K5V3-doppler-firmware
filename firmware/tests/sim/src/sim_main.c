@@ -2092,6 +2092,96 @@ static void scenario_s13(const char *table)
     check(DPH_PhaseGet() == DPH_PHASE_READY, "坏表换回好表 → 又回就绪页");
 }
 
+/* 场景⑭：静噪开关（KEY_7）与播音（dph_beep / AUDIO_PlayBeep）不互斥
+ *
+ * 根因复现：AUDIO_PlayBeep() 末尾调 BK4819_TurnsOffTones_TurnsOnRX()，
+ * 把 REG_47 AF 置为 BK4819_AF_MUTE 后只重开功放 GPIO；因此 KEY_7 关静噪、
+ * AOS/PRE倒计时/LOS/禁发提示音之后若不恢复 BK4819_AF_FM，喇叭只剩微弱底噪。 */
+static void scenario_s14(const char *table)
+{
+    const sim_entry_t *e = prepare(table, OUTPUT_POWER_LOW1);
+
+    if (e == NULL)
+    {
+        fail("s14 需要表镜像");
+        return;
+    }
+
+    sim_note("场景⑭：静噪开关（KEY_7）+ 各路提示音后必须保持 BK4819_AF_FM");
+
+    /* a) RUN 中往复切换 KEY_7（开静噪 -> 关静噪 -> 再开再关） */
+    check(DOPPLER_SetClock(9802u, 5u), "s14 校时到 AOS - 5 s");
+    DOPPLER_Start();
+    sim_run_ms(50);
+
+    sim_mark("短按 MENU 进 RUN");
+    key_tap(KEY_MENU);
+    sim_run_ms(50);
+    check(DPH_PhaseGet() == DPH_PHASE_RUN, "s14 进入 RUN");
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "进入 RUN 时功放开且 AF=FM");
+
+    sim_mark("KEY_7 第 1 次：打开静噪（sql_force_open=false）");
+    key_tap(KEY_7);
+    sim_run_ms(50);
+    check(!g_chip.audio_path && g_chip.af_mode == BK4819_AF_MUTE,
+          "打开静噪后功放关闭且 AF=MUTE");
+
+    sim_mark("KEY_7 第 2 次：关闭静噪（sql_force_open=true）");
+    key_tap(KEY_7);
+    sim_run_ms(50);
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "关闭静噪播完提示音后，功放开且 AF 恢复为 FM（不再被 PlayBeep 打成 MUTE）");
+
+    sim_mark("KEY_7 再开关一轮确认可反复恢复");
+    key_tap(KEY_7);
+    sim_run_ms(30);
+    key_tap(KEY_7);
+    sim_run_ms(30);
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "再次打开再关闭静噪后，AF 仍为 FM");
+
+    /* b) KEY_4 锁发后按 PTT（触发 AUDIO_PlayBeep 禁发双响），不得把 AF 打成 MUTE */
+    sim_mark("KEY_4 锁发 + 按 PTT 触发禁发提示音");
+    gEeprom.BEEP_CONTROL = true;
+    key_tap(KEY_4);
+    key_tap(KEY_PTT);
+    sim_run_ms(30);
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "禁发提示音后 AF 仍为 FM");
+
+    /* 退出回主屏 */
+    key_tap(KEY_EXIT);
+    key_tap(KEY_EXIT);
+    key_tap(KEY_EXIT);
+
+    /* c) PRE 倒计时 3/2/1s -> AOS 自动进 RUN -> LOS 进 POST 提示音链路 */
+    check(DOPPLER_SetClock(9802u, 6u), "s14 重置时钟到 AOS - 4 s");
+    DOPPLER_Start();
+    sim_run_ms(50);
+    key_hold(KEY_MENU, 600);
+    check(DPH_PhaseGet() == DPH_PHASE_PRE, "s14 长按 M 进 PRE 武装");
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "进入 PRE 时功放开且 AF=FM");
+
+    sim_mark("推进 2 s 触发 PRE 倒计时播音");
+    sim_run_ms(2000);
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "PRE 倒计时提示音后 AF 仍为 FM");
+
+    sim_mark("推进 3 s 跨过 AOS 触发双响并自动进 RUN");
+    sim_run_ms(3000);
+    check(DPH_PhaseGet() == DPH_PHASE_RUN, "s14 到点自动进 RUN");
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "AOS 双响提示音后 AF 仍为 FM");
+
+    sim_mark("跑到过境结束触发 LOS 提示音并进 POST");
+    sim_run_ms((uint32_t)e->dur_s * 1000u + 200u);
+    check(DPH_PhaseGet() == DPH_PHASE_POST, "s14 到点自动进 POST");
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "LOS 提示音后 AF 仍为 FM");
+}
+
 int main(int argc, char **argv)
 {
     const char *scn   = (argc > 1) ? argv[1] : "m0";
@@ -2177,6 +2267,10 @@ int main(int argc, char **argv)
     {
         scenario_s13(table);
     }
+    else if (strcmp(scn, "s14") == 0)
+    {
+        scenario_s14(table);
+    }
     else if (strcmp(scn, "all") == 0)
     {
         scenario_s1(table);
@@ -2203,7 +2297,9 @@ int main(int argc, char **argv)
         printf("\n");
         scenario_s13(table);      /* 坏表自检：改的是闪存副本，跑完复原 */
         printf("\n");
-        scenario_s11(table);      /* 最后一场：它会把 clk_valid 置真 */
+        scenario_s11(table);      /* 会把 clk_valid 置真 */
+        printf("\n");
+        scenario_s14(table);      /* 静噪切换 + 提示音 AF 恢复回归 */
     }
     else
     {

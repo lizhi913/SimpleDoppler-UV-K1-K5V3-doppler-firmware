@@ -88,6 +88,8 @@ typedef struct {
     bool     vhf_lna;
     uint32_t sub_au_exits;
     uint32_t register_writes;
+    uint8_t  af_mode;
+    bool     audio_path;
 } sim_chip_t;
 
 extern sim_chip_t g_chip;

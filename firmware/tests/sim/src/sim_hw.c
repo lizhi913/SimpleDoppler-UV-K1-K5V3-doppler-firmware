@@ -285,7 +285,21 @@ void PY25Q16_SectorErase(uint32_t Address)
 
 void AUDIO_PlayBeep(BEEP_Type_t Beep)
 {
-    (void)Beep;
+    if (Beep == BEEP_NONE)
+        return;
+    if ((Beep == BEEP_1KHZ_60MS_OPTIONAL ||
+         Beep == BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL) &&
+        !gEeprom.BEEP_CONTROL)
+        return;
+    if (gCurrentFunction == FUNCTION_RECEIVE || gCurrentFunction == FUNCTION_MONITOR)
+        return;
+    /* 与真机 audio.c:108-123 + bk4829.c:1084 一致：播完提示音后
+     * BK4819_TurnsOffTones_TurnsOnRX() 会把 AF 置为 BK4819_AF_MUTE，
+     * 随后 audio.c 只在 gEnableSpeaker 为真时重新打开功放，不恢复 AF。 */
+    AUDIO_AudioPathOff();
+    BK4819_SetAF(BK4819_AF_MUTE);
+    if (gEnableSpeaker)
+        AUDIO_AudioPathOn();
 }
 
 void BACKLIGHT_TurnOn(void)
@@ -448,9 +462,19 @@ void PutPixelStatus(uint8_t x, uint8_t y, bool fill)
 }
 
 /* S 表：仿真恒给"有信号"，具体 dBm 与多普勒页的判定无关 */
+uint16_t BK4819_GetRSSI(void)
+{
+    return 160u;
+}
+
 int16_t BK4819_GetRSSI_dBm(void)
 {
     return -80;
+}
+
+void BK4819_RX_TurnOn(void)
+{
+    g_chip.register_writes += 3u;
 }
 
 /* ================================================================= */
@@ -554,6 +578,7 @@ void BK4819_WriteRegister(BK4819_REGISTER_t Register, uint16_t Data)
  * 不再裸写 REG_30。桩只记事件，不推断芯片状态。 */
 void BK4819_SetAF(BK4819_AF_Type_t AF)
 {
+    g_chip.af_mode = (uint8_t)AF;
     sim_emit(EV_APP, (int32_t)AF, 1);
 }
 
@@ -697,8 +722,10 @@ void GPIO_SetOutputPin(uint32_t Pin)
         if (mask & (1u << b))
             g_pin_state[port][b] = true;
 
-    if (Pin == GPIO_PIN_AUDIO_PATH)
+    if (Pin == GPIO_PIN_AUDIO_PATH) {
+        g_chip.audio_path = true;
         sim_emit(EV_AUDIO, 1, 0);
+    }
 }
 
 void GPIO_ResetOutputPin(uint32_t Pin)
@@ -710,8 +737,10 @@ void GPIO_ResetOutputPin(uint32_t Pin)
         if (mask & (1u << b))
             g_pin_state[port][b] = false;
 
-    if (Pin == GPIO_PIN_AUDIO_PATH)
+    if (Pin == GPIO_PIN_AUDIO_PATH) {
+        g_chip.audio_path = false;
         sim_emit(EV_AUDIO, 0, 0);
+    }
 }
 
 void GPIO_TogglePin(uint32_t Pin)
