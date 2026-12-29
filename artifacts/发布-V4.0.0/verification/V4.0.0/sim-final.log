@@ -1,0 +1,2966 @@
+== 静态守卫 1/2：版面重叠 + 内容要求（E3/E4）
+结果：OK（87 格 / 9 页，最坏串下无重叠、无出屏）
+== 静态守卫 2/2：app.c 派发层（E1/E2）
+   app.c:2708 发射分支：抬起先回到 DOPPLER_ProcessKeys  --- OK
+   Key == KEY_SIDE2 拦截认 DOPPLER_IsActive()  --- OK
+   Key == KEY_SIDE1 拦截认 DOPPLER_Side1Held()  --- OK
+
+结果：OK（app.c 派发层的三条结构约束都成立）
+== CFLAGS: -std=gnu11 -O1 -g -Wall -Wno-unused-parameter -Wno-date-time -DALERT_TOT=10 -DAUTHOR_STRING="EGZUMER+F4HWN" -DAUTHOR_STRING_1="EGZUMER" -DAUTHOR_STRING_2="F4HWN" -DBUILD_COMMIT="unknown" -D
+== 编译 doppler.c：/c/Users/13766/Documents/deepseek-harness/doppler/firmware/App/app/doppler.c
+== 编译 font.c（真字体表）：/c/Users/13766/Documents/deepseek-harness/doppler/firmware/App/font.c
+== 编译 font_alt.c（字模变体）：/c/Users/13766/Documents/deepseek-harness/doppler/firmware/App/font_alt.c
+== 编译桩
+== 链接
+== 运行场景 all
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 场景①：进页 → 长按 M 进预听 → PTT 100 ms → 松手 → 快进 200 ms
+# 预听频点应为 14579680（表频点 14580000 + 样点0 -3200 Hz→-320）
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+[ PASS ] 进页后芯片在表频点  (芯片 = 14580000)
+[ PASS ] RADIO_ClampDbm 上钳：高于 -53 一律报 -53
+[ PASS ] RADIO_ClampDbm 下钳：低于 -139 一律报 -139
+[ PASS ] RADIO_ClampDbm 区间内原样返回（仿真 S 表恒 -80）
+# 截图 01-ready.pgm（<repo>\firmware\tests\sim\out\shots）
+t=     50ms  ---- 长按 MENU 进预听（真机派发顺序：短按先到 → 长按 600 ms）
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+t=     70ms  RX_FREQ   14579680
+t=     80ms  AUDIO     1
+t=     80ms  APP       1  (1)
+# phase = 6 (6=PRE)
+[ PASS ] 进了预听页（DPH_PRE=6）
+[ PASS ] 预听页芯片停在 AOS 样点频点  (芯片 = 14579680)
+[ PASS ] 开静噪时调了 BK4819_SetAF(BK4819_AF_FM)（不再裸写 REG_30）
+# 截图 02-prelisten.pgm（<repo>\firmware\tests\sim\out\shots）
+t=    680ms  ---- PTT 按下 100ms
+# PTT 按下 100ms
+t=    680ms  CTCSS     744
+t=    680ms  POWER     7  (14580000)
+t=    680ms  AUDIO     0
+t=    680ms  TX_FREQ   14599320
+t=    680ms  PA        1
+t=    680ms  CTCSS     744
+t=    680ms  RADIO     1
+t=    780ms  ---- PTT 抬起 + 200ms
+# PTT 抬起 → 200ms
+t=    780ms  PA        0
+t=    780ms  RADIO     0  (1)
+t=    780ms  RX_FREQ   14579680
+t=    780ms  FRONTEND  0
+t=    780ms  AUDIO     1
+t=    780ms  APP       1  (1)
+# phase = 6
+[ PASS ] 松手后芯片回到预听频点（交接-26 ①）  (芯片 = 14579680)
+[ PASS ] 松手后确实下发了一条 RX_FREQ  (芯片 = 14579680)
+# 最后一条 TX_FREQ = 14599320（上行，仅供对照）
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 场景②：进页 → 就绪页 PTT 100 ms → 松手 → 快进 200 ms
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# phase = 1 (1=READY)
+[ PASS ] 进页后停在就绪页
+t=     50ms  ---- PTT 按下 100ms
+# PTT 按下 100ms
+t=     50ms  AUDIO     1
+t=     50ms  APP       1  (1)
+t=    150ms  ---- PTT 抬起 + 200ms
+# PTT 抬起 → 200ms
+t=    150ms  PA        0
+t=    150ms  RADIO     0  (1)
+t=    150ms  RX_FREQ   14580000
+t=    150ms  FRONTEND  0
+[ PASS ] 松手后芯片回到下行表频点（交接-26 ②）  (芯片 = 14580000)
+[ PASS ] 松手后下发了一条 RX_FREQ  (芯片 = 14580000)
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 场景③：信道功率设 1 W → 进页 → 退页 → 查 gEeprom 里那条信道的 OUTPUT_POWER
+# 进页前 gEeprom.VfoInfo[0].OUTPUT_POWER = 1
+[ PASS ] 初始功率就是 1 W
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# 页内 gRxVfo->OUTPUT_POWER = 7（正被顶到 HIGH = 7）
+[ PASS ] 页内确实把功率顶到了 HIGH
+t=     50ms  ---- KEY_6 切功率三档环（HIGH → MID → LOW1 → HIGH）
+# key 6 短按
+t=     50ms  POWER     6  (14580000)
+[ PASS ] KEY_6 第 1 下：HIGH → MID
+# key 6 短按
+t=    110ms  POWER     1  (14580000)
+[ PASS ] KEY_6 第 2 下：MID → LOW1
+# key 6 短按
+t=    170ms  POWER     7  (14580000)
+[ PASS ] KEY_6 第 3 下：LOW1 → HIGH
+t=    230ms  ---- EXIT 退页
+# key 13 短按
+t=    230ms  POWER     1  (14580000)
+t=    230ms  APP       0
+t=    230ms  CTCSS_OFF 0
+# 退页后 gEeprom.VfoInfo[0].OUTPUT_POWER = 1  chip=14580000  reconf=1
+[ PASS ] 退页后操作员那条信道的功率仍是 1 W（交接-26 ③）
+[ PASS ] 退页后置位 gFlagReconfigureVfos 通知主循环恢复原信道寄存器
+[ PASS ] 退页后芯片频率写回原信道频率  (芯片 = 14580000)
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 场景④（正面用例）：整趟 600 s 过境，虚拟时钟 60000 拍，中途 PTT 30 s
+# 表内多普勒范围：14579680 .. 14580315（跨度 635，即 -3200 Hz ~ 3150 Hz）
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+[ PASS ] 进页后停在就绪页
+t=    100ms  ---- 短按 MENU 进跟踪（真机短按派发）
+# key 10 短按
+t=    130ms  AUDIO     1
+t=    130ms  APP       1  (1)
+t=    130ms  RX_FREQ   14579680
+# phase = 2
+[ PASS ] 短按 MENU 后进了跟踪页（DPH_RUN=2）
+t=    260ms  ---- 纯接收 100 s
+t=   4730ms  RX_FREQ   14579690
+t=   9330ms  RX_FREQ   14579700
+t=  13930ms  RX_FREQ   14579710
+t=  18730ms  RX_FREQ   14579720
+t=  23330ms  RX_FREQ   14579730
+t=  27930ms  RX_FREQ   14579740
+t=  32530ms  RX_FREQ   14579750
+t=  37130ms  RX_FREQ   14579760
+t=  41930ms  RX_FREQ   14579770
+t=  46530ms  RX_FREQ   14579780
+t=  51130ms  RX_FREQ   14579790
+t=  55930ms  RX_FREQ   14579800
+t=  60530ms  RX_FREQ   14579810
+t=  65130ms  RX_FREQ   14579820
+t=  69730ms  RX_FREQ   14579830
+t=  74530ms  RX_FREQ   14579840
+t=  79130ms  RX_FREQ   14579850
+t=  83730ms  RX_FREQ   14579860
+t=  88330ms  RX_FREQ   14579870
+t=  92930ms  RX_FREQ   14579880
+t=  97730ms  RX_FREQ   14579890
+t= 100260ms  ---- PTT 按下 30 s
+# PTT 按下 30000ms
+t= 100260ms  CTCSS     744
+t= 100260ms  POWER     7  (14580000)
+t= 100260ms  AUDIO     0
+t= 100260ms  TX_FREQ   14599105
+t= 100260ms  PA        1
+t= 100260ms  CTCSS     744
+t= 100260ms  RADIO     1
+t= 130260ms  ---- PTT 抬起
+# PTT 抬起 → 100ms
+t= 130260ms  PA        0
+t= 130260ms  RADIO     0  (1)
+t= 130260ms  RX_FREQ   14579960
+t= 130260ms  FRONTEND  0
+t= 130260ms  AUDIO     1
+t= 130260ms  APP       1  (1)
+t= 130360ms  ---- 跑完剩余过境
+t= 134930ms  RX_FREQ   14579970
+t= 139530ms  RX_FREQ   14579980
+t= 144130ms  RX_FREQ   14579990
+t= 148730ms  RX_FREQ   14580000
+t= 153330ms  RX_FREQ   14580010
+t= 158130ms  RX_FREQ   14580020
+t= 162730ms  RX_FREQ   14580030
+t= 167330ms  RX_FREQ   14580040
+t= 171930ms  RX_FREQ   14580050
+t= 176730ms  RX_FREQ   14580060
+t= 181330ms  RX_FREQ   14580070
+t= 185930ms  RX_FREQ   14580080
+t= 190530ms  RX_FREQ   14580090
+t= 195130ms  RX_FREQ   14580100
+t= 199930ms  RX_FREQ   14580110
+t= 204530ms  RX_FREQ   14580120
+t= 209130ms  RX_FREQ   14580130
+t= 213730ms  RX_FREQ   14580140
+t= 218530ms  RX_FREQ   14580150
+t= 223130ms  RX_FREQ   14580160
+t= 227730ms  RX_FREQ   14580170
+t= 232330ms  RX_FREQ   14580180
+t= 237130ms  RX_FREQ   14580190
+t= 241730ms  RX_FREQ   14580200
+t= 246330ms  RX_FREQ   14580210
+t= 250930ms  RX_FREQ   14580220
+t= 255730ms  RX_FREQ   14580230
+t= 260330ms  RX_FREQ   14580240
+t= 264930ms  RX_FREQ   14580250
+t= 269530ms  RX_FREQ   14580260
+t= 274330ms  RX_FREQ   14580270
+t= 278930ms  RX_FREQ   14580280
+t= 283530ms  RX_FREQ   14580290
+t= 288130ms  RX_FREQ   14580300
+t= 292930ms  RX_FREQ   14580310
+t= 297930ms  RX_FREQ   14580315
+t= 302930ms  RX_FREQ   14580309
+t= 307330ms  RX_FREQ   14580299
+t= 311930ms  RX_FREQ   14580289
+t= 316530ms  RX_FREQ   14580279
+t= 321330ms  RX_FREQ   14580269
+t= 325930ms  RX_FREQ   14580259
+t= 330530ms  RX_FREQ   14580249
+t= 335130ms  RX_FREQ   14580239
+t= 339930ms  RX_FREQ   14580229
+t= 344530ms  RX_FREQ   14580219
+t= 349130ms  RX_FREQ   14580209
+t= 353730ms  RX_FREQ   14580199
+t= 358330ms  RX_FREQ   14580189
+t= 363130ms  RX_FREQ   14580179
+t= 367730ms  RX_FREQ   14580169
+t= 372330ms  RX_FREQ   14580159
+t= 377130ms  RX_FREQ   14580149
+t= 381730ms  RX_FREQ   14580139
+t= 386330ms  RX_FREQ   14580129
+t= 390930ms  RX_FREQ   14580119
+t= 395730ms  RX_FREQ   14580109
+t= 400330ms  RX_FREQ   14580099
+t= 404930ms  RX_FREQ   14580089
+t= 409530ms  RX_FREQ   14580079
+t= 414130ms  RX_FREQ   14580069
+t= 418930ms  RX_FREQ   14580059
+t= 423530ms  RX_FREQ   14580049
+t= 428130ms  RX_FREQ   14580039
+t= 432730ms  RX_FREQ   14580029
+t= 437530ms  RX_FREQ   14580019
+t= 442130ms  RX_FREQ   14580009
+t= 446730ms  RX_FREQ   14579999
+t= 451330ms  RX_FREQ   14579989
+t= 455930ms  RX_FREQ   14579979
+t= 460730ms  RX_FREQ   14579969
+t= 465330ms  RX_FREQ   14579959
+t= 469930ms  RX_FREQ   14579949
+t= 474530ms  RX_FREQ   14579939
+t= 479330ms  RX_FREQ   14579929
+t= 483930ms  RX_FREQ   14579919
+t= 488530ms  RX_FREQ   14579909
+t= 493130ms  RX_FREQ   14579899
+t= 497930ms  RX_FREQ   14579889
+t= 502530ms  RX_FREQ   14579879
+t= 507130ms  RX_FREQ   14579869
+t= 511730ms  RX_FREQ   14579859
+t= 516530ms  RX_FREQ   14579849
+t= 521130ms  RX_FREQ   14579839
+t= 525730ms  RX_FREQ   14579829
+t= 530330ms  RX_FREQ   14579819
+t= 535130ms  RX_FREQ   14579809
+t= 539730ms  RX_FREQ   14579799
+t= 544330ms  RX_FREQ   14579789
+t= 548930ms  RX_FREQ   14579779
+t= 553730ms  RX_FREQ   14579769
+t= 558330ms  RX_FREQ   14579759
+t= 562930ms  RX_FREQ   14579749
+t= 567530ms  RX_FREQ   14579739
+t= 572130ms  RX_FREQ   14579729
+t= 576930ms  RX_FREQ   14579719
+t= 581530ms  RX_FREQ   14579709
+t= 586130ms  RX_FREQ   14579699
+t= 590930ms  RX_FREQ   14579689
+t= 595930ms  RX_FREQ   14579680
+t= 600130ms  AUDIO     0
+t= 600130ms  APP       0  (1)
+t= 600130ms  AUDIO     1
+t= 600130ms  AUDIO     1
+t= 600130ms  APP       1  (1)
+# 最后 phase = 7（7=POST 尾音页）
+# PTT 窗口 t=100260ms .. 130260ms
+# 事件共 150 条
+# RX_FREQ 事件 122 条，范围 14579680 .. 14580315，反向跳变（>=5 单位）55 次，方向翻转 1 次
+# TX_FREQ 事件 1 条，间隔不等 100 拍的 0 条，落在 PTT 窗口外的 0 条
+[ PASS ] RX_FREQ 条数≈样点数（每样点一次，无重复回放）
+[ PASS ] RX_FREQ 极值与表内多普勒范围吻合（±2 个 10 Hz 单位）
+[ PASS ] 首条 RX_FREQ 落在过境前段（样点 0 被 READY 同值去重）
+# 首条 RX_FREQ = 14579690，AOS 样点算出来是 14579680
+[ PASS ] 末条 RX_FREQ 等于 LOS 样点频点
+# PTT 窗口外向上跳 55 次：t=9330ms  14579690 → 14579700
+[ PASS ] RX_FREQ 序列先升后降（方向最多翻转一次，单峰）
+[ PASS ] 全程没有超出 29~1300 MHz 的频点（DPH_Freq10Ok 会拒绝）
+[ PASS ] TX 只发生在 PTT 期间
+[ PASS ] TX 频点没有 1 s 节流残留（v7 只在按下时写）
+[ PASS ] 30 s 发射里 TX_FREQ 至少写一次（v7 不再滚动更新）
+[ PASS ] 过境跑完自动进尾音页（POST）
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 场景⑤（E1）：就绪页按 PTT 起发 → 发射中 EXIT 退页 → 松手
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+[ PASS ] 进页后停在就绪页
+t=     50ms  ---- PTT 按下 200 ms（就绪页：必须拒）
+# PTT 按下 200ms
+t=     50ms  AUDIO     1
+t=     50ms  APP       1  (1)
+[ PASS ] 就绪页按 PTT 起不了载波（交接-31：READY 不许发射）
+[ PASS ] 拒绝之后仍然停在就绪页
+# PTT 抬起 → 200ms
+t=    250ms  PA        0
+t=    250ms  RADIO     0  (1)
+t=    250ms  RX_FREQ   14580000
+t=    250ms  FRONTEND  0
+t=    450ms  ---- 长按 M 进预听页
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+t=    470ms  RX_FREQ   14579680
+t=    480ms  AUDIO     1
+t=    480ms  APP       1  (1)
+[ PASS ] 长按 M 进了预听页（6=PRE）
+t=   1180ms  ---- 预听页按住 PTT
+# PTT 按下 200ms
+t=   1180ms  CTCSS     744
+t=   1180ms  POWER     7  (14580000)
+t=   1180ms  AUDIO     0
+t=   1180ms  TX_FREQ   14599320
+t=   1180ms  PA        1
+t=   1180ms  CTCSS     744
+t=   1180ms  RADIO     1
+[ PASS ] 预听页按 PTT 起了载波（准入成立）
+t=   1380ms  ---- 发射中按 EXIT：退回就绪页，载波不收
+# key 13 短按
+t=   1380ms  AUDIO     0
+t=   1380ms  APP       0  (1)
+# phase = 1（1=READY）
+[ PASS ] 预听页 EXIT 退回了就绪页
+[ PASS ] 退回就绪页这一步不碰载波（所以松手必须有人收，否则整台电台一直发着）
+t=   1490ms  ---- PTT 抬起（此时相位已不在准入集合里）
+# PTT 抬起 → 200ms
+t=   1490ms  PA        0
+t=   1490ms  RADIO     0  (1)
+t=   1490ms  RX_FREQ   14580000
+t=   1490ms  FRONTEND  0
+[ PASS ] 准入失败时的松手仍然收掉了载波（E1 的 doppler.c 那一半）
+[ PASS ] 松手后不再处于发射状态
+t=   1690ms  ---- 重进页面（READY）→ 按住侧键一（E6：这里必须拒）
+t=   1690ms  RX_FREQ   14580000
+t=   1690ms  FRONTEND  0
+[ PASS ] 重进页面后停在就绪页
+[ PASS ] 就绪页按侧键一起不了载波（E6：READY 不在准入相位里）
+t=   1840ms  PA        0
+t=   1840ms  RADIO     0  (1)
+t=   1840ms  TX_FREQ   14580000
+t=   1840ms  FRONTEND  0
+t=   1870ms  ---- 短按 MENU 进跟踪页 → 按住侧键一
+# key 10 短按
+t=   1900ms  AUDIO     1
+t=   1900ms  APP       1  (1)
+t=   1900ms  RX_FREQ   14579680
+t=   2030ms  CTCSS     744
+t=   2030ms  POWER     7  (14580000)
+t=   2030ms  AUDIO     0
+t=   2030ms  TX_FREQ   14599320
+t=   2030ms  PA        1
+t=   2030ms  CTCSS     744
+t=   2030ms  RADIO     1
+[ PASS ] 跟踪页按住侧键一能起发（ptt_down 没有残留成 true）
+# 重复按下之后 EV_RADIO(1) 条数：2 → 2
+[ PASS ] 侧键一边沿锁：重复的按下事件不再起发一次（Bug 4）
+[ PASS ] 重复按下不影响已在发射的状态
+t=   2150ms  PA        0
+t=   2150ms  RADIO     0  (1)
+t=   2150ms  TX_FREQ   14579680
+t=   2150ms  FRONTEND  0
+t=   2150ms  AUDIO     1
+t=   2150ms  APP       1  (1)
+t=   2180ms  ---- Bug 2：跟踪页先跑 6 s，再按住 PTT 6 s，然后松手
+t=   6500ms  RX_FREQ   14579690
+# 纯接收跑 6 s 后 RX_FREQ 条数 = 7，芯片 = 14579690
+[ PASS ] 跟踪页在跑：接收频点确实跟着样点走
+# PTT 按下 6000ms
+t=   8180ms  CTCSS     744
+t=   8180ms  POWER     7  (14580000)
+t=   8180ms  AUDIO     0
+t=   8180ms  TX_FREQ   14599307
+t=   8180ms  PA        1
+t=   8180ms  CTCSS     744
+t=   8180ms  RADIO     1
+# PTT 按住 6 s：RX_FREQ 条数 7 → 7，芯片 = 14599307
+[ PASS ] PTT 按住时调频请求被吞（dph_tune_safe：ptt_down 期间不许写 PLL）
+[ PASS ] 发射中芯片停在上行频点（145.99 MHz + 多普勒偏移）
+# PTT 抬起 → 100ms
+t=  14180ms  PA        0
+t=  14180ms  RADIO     0  (1)
+t=  14180ms  RX_FREQ   14579706
+t=  14180ms  FRONTEND  0
+t=  14180ms  AUDIO     1
+t=  14180ms  APP       1  (1)
+# 松手后 RX_FREQ 条数 = 8，芯片 = 14579706
+[ PASS ] 松手后立刻允许调频（闸门放开，频点跟上过境）
+[ PASS ] 松手后芯片回到过境频段（离开上行频点）
+t=  14280ms  ---- 短按 M 回就绪页：芯片必须回到表项标称频点
+# key 10 短按
+t=  14310ms  AUDIO     0
+t=  14310ms  APP       0  (1)
+t=  14310ms  RX_FREQ   14580000
+# 回就绪页：phase = 1，芯片 = 14580000（标称 14580000）
+[ PASS ] 短按 M 从跟踪页回到就绪页
+[ PASS ] 回就绪页芯片回到表项标称频点  (芯片 = 14580000)
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 表项 1：SIM-PASS-B  down=14585000  up=0（up == 0 就是纯接收）ctcss=0
+# 场景⑥（E2）：切到纯接收条目 → 长按 M 进预听 → 侧键二换亚音
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+t=     50ms  ---- ▼ 切到条目 1（纯接收）
+# key 12 短按
+t=     50ms  RX_FREQ   14585000
+[ PASS ] ▼ 切到条目 1 的频点  (芯片 = 14585000)
+# 截图 06-table.pgm（<repo>\firmware\tests\sim\out\shots）
+t=    110ms  ---- 长按 M 进预听（真机派发顺序：短按先到 → held 600 ms）
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+t=    130ms  RX_FREQ   14584850
+t=    140ms  AUDIO     1
+t=    140ms  APP       1  (1)
+# phase = 6 (6=PRE)
+[ PASS ] 进了预听页（DPH_PRE=6）
+t=    740ms  ---- 按侧键二之前先画一帧
+# $Z 那一格的像素数 = 13
+[ PASS ] 纯接收条目上 $Z 照样画出来（E2：按键之后屏上会说话）
+t=    740ms  ---- 按下侧键二换上行亚音
+# SIDE2（换上行亚音）
+# 侧键二前后：0 → 670（10 Hz 单位，0 = 没有亚音）
+[ PASS ] 纯接收条目上侧键二改了上行亚音（E2：不再只双响）
+# 换音后 $Z 像素数 = 43
+[ PASS ] 换音之后 $Z 仍然有内容
+[ PASS ] 从 T-- 切到 T67.0 时 $Z 发生可见变化
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 场景⑦（E5）：跟踪页开跑 100 ms 就按 ▼，el 变成负数
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+t=     50ms  ---- 短按 MENU 开跑
+# key 10 短按
+t=     80ms  AUDIO     1
+t=     80ms  APP       1  (1)
+t=     80ms  RX_FREQ   14579680
+# phase = 2 (2=RUN)
+# 截图 03-tracking.pgm（<repo>\firmware\tests\sim\out\shots）
+# 开跑时芯片 = 14579680（表频点 14580000 + 首样点）
+# 步进那格的像素数 = 5（x110..127 y35..40）
+# 带宽那格的像素数 = 29（x5..32 y23..28）
+[ PASS ] 跟踪页一进来就印出步进（E9：常驻，不再 3 秒闪现）
+[ PASS ] 跟踪页一进来就印出带宽（E9：常驻，不再 3 秒闪现）
+t=    210ms  ---- 刚开跑就按 ▲（往后）
+# key 11 短按
+# 按 ▲ 之后 phase = 2（2=RUN 7=POST）
+[ PASS ] 在起点按 ▲ 不会倒退到 0 以下（E5）
+[ PASS ] 钳到 0 之后停在首样点上（不是末样点）  (芯片 = 14579680)
+t=    320ms  ---- 再按一次 ▼（往前）
+# key 12 短按
+t=    320ms  RX_FREQ   14579682
+# 按 ▼ 之后 phase = 2
+[ PASS ] 接着按 ▼ 也仍在跟踪页（对称那一路）
+t=    430ms  ---- 推到离终点约 2 s
+t=   4720ms  RX_FREQ   14579692
+t=   9320ms  RX_FREQ   14579702
+t=  13920ms  RX_FREQ   14579712
+t=  18720ms  RX_FREQ   14579722
+t=  23320ms  RX_FREQ   14579732
+t=  27920ms  RX_FREQ   14579742
+t=  32520ms  RX_FREQ   14579752
+t=  37320ms  RX_FREQ   14579762
+t=  41920ms  RX_FREQ   14579772
+t=  46520ms  RX_FREQ   14579782
+t=  51120ms  RX_FREQ   14579792
+t=  55920ms  RX_FREQ   14579802
+t=  60520ms  RX_FREQ   14579812
+t=  65120ms  RX_FREQ   14579822
+t=  69720ms  RX_FREQ   14579832
+t=  74520ms  RX_FREQ   14579842
+t=  79120ms  RX_FREQ   14579852
+t=  83720ms  RX_FREQ   14579862
+t=  88320ms  RX_FREQ   14579872
+t=  92920ms  RX_FREQ   14579882
+t=  97720ms  RX_FREQ   14579892
+t= 102320ms  RX_FREQ   14579902
+t= 106920ms  RX_FREQ   14579912
+t= 111720ms  RX_FREQ   14579922
+t= 116320ms  RX_FREQ   14579932
+t= 120920ms  RX_FREQ   14579942
+t= 125520ms  RX_FREQ   14579952
+t= 130120ms  RX_FREQ   14579962
+t= 134920ms  RX_FREQ   14579972
+t= 139520ms  RX_FREQ   14579982
+t= 144120ms  RX_FREQ   14579992
+t= 148720ms  RX_FREQ   14580002
+t= 153520ms  RX_FREQ   14580012
+t= 158120ms  RX_FREQ   14580022
+t= 162720ms  RX_FREQ   14580032
+t= 167320ms  RX_FREQ   14580042
+t= 171920ms  RX_FREQ   14580052
+t= 176720ms  RX_FREQ   14580062
+t= 181320ms  RX_FREQ   14580072
+t= 185920ms  RX_FREQ   14580082
+t= 190520ms  RX_FREQ   14580092
+t= 195320ms  RX_FREQ   14580102
+t= 199920ms  RX_FREQ   14580112
+t= 204520ms  RX_FREQ   14580122
+t= 209120ms  RX_FREQ   14580132
+t= 213920ms  RX_FREQ   14580142
+t= 218520ms  RX_FREQ   14580152
+t= 223120ms  RX_FREQ   14580162
+t= 227720ms  RX_FREQ   14580172
+t= 232520ms  RX_FREQ   14580182
+t= 237120ms  RX_FREQ   14580192
+t= 241720ms  RX_FREQ   14580202
+t= 246320ms  RX_FREQ   14580212
+t= 251120ms  RX_FREQ   14580222
+t= 255720ms  RX_FREQ   14580232
+t= 260320ms  RX_FREQ   14580242
+t= 264920ms  RX_FREQ   14580252
+t= 269720ms  RX_FREQ   14580262
+t= 274320ms  RX_FREQ   14580272
+t= 278920ms  RX_FREQ   14580282
+t= 283520ms  RX_FREQ   14580292
+t= 288120ms  RX_FREQ   14580302
+t= 292920ms  RX_FREQ   14580312
+t= 297920ms  RX_FREQ   14580315
+t= 302920ms  RX_FREQ   14580307
+t= 307320ms  RX_FREQ   14580297
+t= 311920ms  RX_FREQ   14580287
+t= 316720ms  RX_FREQ   14580277
+t= 321320ms  RX_FREQ   14580267
+t= 325920ms  RX_FREQ   14580257
+t= 330520ms  RX_FREQ   14580247
+t= 335120ms  RX_FREQ   14580237
+t= 339920ms  RX_FREQ   14580227
+t= 344520ms  RX_FREQ   14580217
+t= 349120ms  RX_FREQ   14580207
+t= 353720ms  RX_FREQ   14580197
+t= 358520ms  RX_FREQ   14580187
+t= 363120ms  RX_FREQ   14580177
+t= 367720ms  RX_FREQ   14580167
+t= 372320ms  RX_FREQ   14580157
+t= 377120ms  RX_FREQ   14580147
+t= 381720ms  RX_FREQ   14580137
+t= 386320ms  RX_FREQ   14580127
+t= 390920ms  RX_FREQ   14580117
+t= 395720ms  RX_FREQ   14580107
+t= 400320ms  RX_FREQ   14580097
+t= 404920ms  RX_FREQ   14580087
+t= 409520ms  RX_FREQ   14580077
+t= 414120ms  RX_FREQ   14580067
+t= 418920ms  RX_FREQ   14580057
+t= 423520ms  RX_FREQ   14580047
+t= 428120ms  RX_FREQ   14580037
+t= 432920ms  RX_FREQ   14580027
+t= 437520ms  RX_FREQ   14580017
+t= 442120ms  RX_FREQ   14580007
+t= 446720ms  RX_FREQ   14579997
+t= 451320ms  RX_FREQ   14579987
+t= 456120ms  RX_FREQ   14579977
+t= 460720ms  RX_FREQ   14579967
+t= 465320ms  RX_FREQ   14579957
+t= 469920ms  RX_FREQ   14579947
+t= 474720ms  RX_FREQ   14579937
+t= 479320ms  RX_FREQ   14579927
+t= 483920ms  RX_FREQ   14579917
+t= 488520ms  RX_FREQ   14579907
+t= 493120ms  RX_FREQ   14579897
+t= 497920ms  RX_FREQ   14579887
+t= 502520ms  RX_FREQ   14579877
+t= 507120ms  RX_FREQ   14579867
+t= 511720ms  RX_FREQ   14579857
+t= 516520ms  RX_FREQ   14579847
+t= 521120ms  RX_FREQ   14579837
+t= 525720ms  RX_FREQ   14579827
+t= 530320ms  RX_FREQ   14579817
+t= 535120ms  RX_FREQ   14579807
+t= 539720ms  RX_FREQ   14579797
+t= 544320ms  RX_FREQ   14579787
+t= 548920ms  RX_FREQ   14579777
+t= 553720ms  RX_FREQ   14579767
+t= 558320ms  RX_FREQ   14579757
+t= 562920ms  RX_FREQ   14579747
+t= 567520ms  RX_FREQ   14579737
+t= 572320ms  RX_FREQ   14579727
+t= 576920ms  RX_FREQ   14579717
+t= 581520ms  RX_FREQ   14579707
+t= 586120ms  RX_FREQ   14579697
+t= 590920ms  RX_FREQ   14579687
+t= 595920ms  RX_FREQ   14579680
+# 终点前 phase = 2（2=RUN 7=POST）
+[ PASS ] 推到终点前仍在跟踪页
+t= 596930ms  ---- 干等 300 ms：对照组，不该到终点
+[ PASS ] 干等 300 ms 还没到尾音页（对照组）
+t= 597230ms  ---- 按一下 ▲：应当往回退，不该越过终点
+# key 11 短按
+# 按 ▲ 之后 phase = 2（2=RUN 7=POST）
+[ PASS ] ▲ 是往回退：离终点 1 s 时按它不会跳进尾音页（方向对了才这样）
+t= 597290ms  ---- 再按 ▼：应当越过终点
+# key 12 短按
+# key 12 短按
+# key 12 短按
+t= 597520ms  AUDIO     0
+t= 597520ms  APP       0  (1)
+t= 597520ms  AUDIO     1
+t= 597520ms  AUDIO     1
+t= 597520ms  APP       1  (1)
+# key 12 短按
+# 按 ▼ 之后 phase = 7（7=POST）
+[ PASS ] ▼ 挪的是时间轴：连按两下就真的把进度推过了终点（E7）
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 场景⑧（E4）：预听页 / 尾音页上的上行频点那一格
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+t=     50ms  ---- 长按 M 进预听
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+t=     70ms  RX_FREQ   14579680
+t=     80ms  AUDIO     1
+t=     80ms  APP       1  (1)
+[ PASS ] 进了预听页
+# 预听页 TX 那一格的像素数 = 99
+[ PASS ] 预听页印出了上行频点（E4：page 7 的 TX $Y）
+t=    680ms  ---- EXIT 回就绪页
+# key 13 短按
+t=    680ms  AUDIO     0
+t=    680ms  APP       0  (1)
+t=    680ms  RX_FREQ   14580000
+[ PASS ] EXIT 从预听回到就绪页
+t=    740ms  ---- 短按 M 开跑 → 推到 LOS 进尾音页
+# key 10 短按
+t=    770ms  AUDIO     1
+t=    770ms  APP       1  (1)
+t=    770ms  RX_FREQ   14579680
+t=   5370ms  RX_FREQ   14579690
+t=   9970ms  RX_FREQ   14579700
+t=  14570ms  RX_FREQ   14579710
+t=  19370ms  RX_FREQ   14579720
+t=  23970ms  RX_FREQ   14579730
+t=  28570ms  RX_FREQ   14579740
+t=  33170ms  RX_FREQ   14579750
+t=  37770ms  RX_FREQ   14579760
+t=  42570ms  RX_FREQ   14579770
+t=  47170ms  RX_FREQ   14579780
+t=  51770ms  RX_FREQ   14579790
+t=  56570ms  RX_FREQ   14579800
+t=  61170ms  RX_FREQ   14579810
+t=  65770ms  RX_FREQ   14579820
+t=  70370ms  RX_FREQ   14579830
+t=  75170ms  RX_FREQ   14579840
+t=  79770ms  RX_FREQ   14579850
+t=  84370ms  RX_FREQ   14579860
+t=  88970ms  RX_FREQ   14579870
+t=  93570ms  RX_FREQ   14579880
+t=  98370ms  RX_FREQ   14579890
+t= 102970ms  RX_FREQ   14579900
+t= 107570ms  RX_FREQ   14579910
+t= 112170ms  RX_FREQ   14579920
+t= 116970ms  RX_FREQ   14579930
+t= 121570ms  RX_FREQ   14579940
+t= 126170ms  RX_FREQ   14579950
+t= 130770ms  RX_FREQ   14579960
+t= 135570ms  RX_FREQ   14579970
+t= 140170ms  RX_FREQ   14579980
+t= 144770ms  RX_FREQ   14579990
+t= 149370ms  RX_FREQ   14580000
+t= 153970ms  RX_FREQ   14580010
+t= 158770ms  RX_FREQ   14580020
+t= 163370ms  RX_FREQ   14580030
+t= 167970ms  RX_FREQ   14580040
+t= 172570ms  RX_FREQ   14580050
+t= 177370ms  RX_FREQ   14580060
+t= 181970ms  RX_FREQ   14580070
+t= 186570ms  RX_FREQ   14580080
+t= 191170ms  RX_FREQ   14580090
+t= 195770ms  RX_FREQ   14580100
+t= 200570ms  RX_FREQ   14580110
+t= 205170ms  RX_FREQ   14580120
+t= 209770ms  RX_FREQ   14580130
+t= 214370ms  RX_FREQ   14580140
+t= 219170ms  RX_FREQ   14580150
+t= 223770ms  RX_FREQ   14580160
+t= 228370ms  RX_FREQ   14580170
+t= 232970ms  RX_FREQ   14580180
+t= 237770ms  RX_FREQ   14580190
+t= 242370ms  RX_FREQ   14580200
+t= 246970ms  RX_FREQ   14580210
+t= 251570ms  RX_FREQ   14580220
+t= 256370ms  RX_FREQ   14580230
+t= 260970ms  RX_FREQ   14580240
+t= 265570ms  RX_FREQ   14580250
+t= 270170ms  RX_FREQ   14580260
+t= 274970ms  RX_FREQ   14580270
+t= 279570ms  RX_FREQ   14580280
+t= 284170ms  RX_FREQ   14580290
+t= 288770ms  RX_FREQ   14580300
+t= 293570ms  RX_FREQ   14580310
+t= 298570ms  RX_FREQ   14580315
+t= 303570ms  RX_FREQ   14580309
+t= 307970ms  RX_FREQ   14580299
+t= 312570ms  RX_FREQ   14580289
+t= 317170ms  RX_FREQ   14580279
+t= 321970ms  RX_FREQ   14580269
+t= 326570ms  RX_FREQ   14580259
+t= 331170ms  RX_FREQ   14580249
+t= 335770ms  RX_FREQ   14580239
+t= 340570ms  RX_FREQ   14580229
+t= 345170ms  RX_FREQ   14580219
+t= 349770ms  RX_FREQ   14580209
+t= 354370ms  RX_FREQ   14580199
+t= 358970ms  RX_FREQ   14580189
+t= 363770ms  RX_FREQ   14580179
+t= 368370ms  RX_FREQ   14580169
+t= 372970ms  RX_FREQ   14580159
+t= 377770ms  RX_FREQ   14580149
+t= 382370ms  RX_FREQ   14580139
+t= 386970ms  RX_FREQ   14580129
+t= 391570ms  RX_FREQ   14580119
+t= 396370ms  RX_FREQ   14580109
+t= 400970ms  RX_FREQ   14580099
+t= 405570ms  RX_FREQ   14580089
+t= 410170ms  RX_FREQ   14580079
+t= 414770ms  RX_FREQ   14580069
+t= 419570ms  RX_FREQ   14580059
+t= 424170ms  RX_FREQ   14580049
+t= 428770ms  RX_FREQ   14580039
+t= 433370ms  RX_FREQ   14580029
+t= 438170ms  RX_FREQ   14580019
+t= 442770ms  RX_FREQ   14580009
+t= 447370ms  RX_FREQ   14579999
+t= 451970ms  RX_FREQ   14579989
+t= 456570ms  RX_FREQ   14579979
+t= 461370ms  RX_FREQ   14579969
+t= 465970ms  RX_FREQ   14579959
+t= 470570ms  RX_FREQ   14579949
+t= 475170ms  RX_FREQ   14579939
+t= 479970ms  RX_FREQ   14579929
+t= 484570ms  RX_FREQ   14579919
+t= 489170ms  RX_FREQ   14579909
+t= 493770ms  RX_FREQ   14579899
+t= 498570ms  RX_FREQ   14579889
+t= 503170ms  RX_FREQ   14579879
+t= 507770ms  RX_FREQ   14579869
+t= 512370ms  RX_FREQ   14579859
+t= 517170ms  RX_FREQ   14579849
+t= 521770ms  RX_FREQ   14579839
+t= 526370ms  RX_FREQ   14579829
+t= 530970ms  RX_FREQ   14579819
+t= 535770ms  RX_FREQ   14579809
+t= 540370ms  RX_FREQ   14579799
+t= 544970ms  RX_FREQ   14579789
+t= 549570ms  RX_FREQ   14579779
+t= 554370ms  RX_FREQ   14579769
+t= 558970ms  RX_FREQ   14579759
+t= 563570ms  RX_FREQ   14579749
+t= 568170ms  RX_FREQ   14579739
+t= 572770ms  RX_FREQ   14579729
+t= 577570ms  RX_FREQ   14579719
+t= 582170ms  RX_FREQ   14579709
+t= 586770ms  RX_FREQ   14579699
+t= 591570ms  RX_FREQ   14579689
+t= 596570ms  RX_FREQ   14579680
+t= 600770ms  AUDIO     0
+t= 600770ms  APP       0  (1)
+t= 600770ms  AUDIO     1
+t= 600770ms  AUDIO     1
+t= 600770ms  APP       1  (1)
+# phase = 7（7=POST）
+[ PASS ] 过境跑完进了尾音页
+# 截图 05-done.pgm（<repo>\firmware\tests\sim\out\shots）
+# 尾音页 TX 那一格的像素数 = 72
+[ PASS ] 尾音页印出了上行频点（E4：page 8 的 TX $Y）
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 坏 CRC 的 CAL 记录：ppm = 0（必须 0）
+[ PASS ] CAL 记录 CRC 不对 → 整条被拒（ppm 归 0）
+# 好 CRC 的 CAL 记录：ppm = 42（必须 42）
+[ PASS ] CAL 记录 CRC 正确 → 被接受（ppm = 42）
+[ SKIP ] s9 ppm 校准页：v7 的 9 页是时间校准，ppm 写盘已无 UI 入口（覆盖缺口）
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  ctcss=744
+# 场景⑩（TONE-KEYUP）：侧键二换到 74.4 → 按 PTT，亚音必须先于 PA
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+t=     50ms  ---- 短按 MENU 进跟踪页（只有 RUN 有 PTT 准入）
+# key 10 短按
+t=     80ms  AUDIO     1
+t=     80ms  APP       1  (1)
+t=     80ms  RX_FREQ   14579680
+# phase = 2（2=RUN）
+t=    210ms  ---- 侧键二换音（离开 74.4）
+# SIDE2（换上行亚音）
+# 侧键二：744 → 1413（10 Hz 单位）
+[ PASS ] 侧键二在跟踪页确实改了上行亚音
+t=    240ms  ---- 侧键二连投 10 次 bKeyPressed=true（Bug 4b：只许走一档）
+# 连投十次：1413 → 0，后九次里又动了 0 次
+[ PASS ] 连投十次里第一下确实换了一档
+[ PASS ] 连投十次的其余九次不再改音（Bug 4b：缺沿锁会自转音环）
+# SIDE2（换上行亚音）
+# SIDE2（换上行亚音）
+# 绕回 74.4：现在是 744
+t=    300ms  ---- 模拟 app.c RADIO_SelectVfos：指针甩回操作员信道（67.0）
+t=    300ms  ---- PTT 按下 100 ms
+# PTT 按下 100ms
+t=    300ms  CTCSS     744
+t=    300ms  POWER     7  (14580000)
+t=    300ms  AUDIO     0
+t=    300ms  TX_FREQ   14599320
+t=    300ms  PA        1
+t=    300ms  CTCSS     744
+t=    300ms  RADIO     1
+# PA 打开事件下标 = 15（窗口起点 11）
+[ PASS ] PTT 按下后 PA 被打开（key-up 走到了 radio.c:1186）
+# 74.4(744) 落地事件下标 = 11（必须 < PA 的 15）
+[ PASS ] CTCSS 74.4(744) 在 PA 打开之前落地（TONE-KEYUP：key-up 前预写亚音）
+# 最后一次 CTCSS = 744（期望 744；670 = 写成了操作员信道那颗）
+[ PASS ] PA 之后最后落到芯片的亚音仍是 74.4(744)（radio.c 自己那一遍也读对了 VFO）
+# 芯片回读 ctcss10 = 744
+[ PASS ] 按 PTT 之后确实在发射
+# 发射中 0x0775 报 744
+[ PASS ] 发射中 0x0775 报 74.4（读结构体：DPH_TxCssRead 里装的那颗）
+t=    400ms  ---- 发射中把芯片改成 67.0（模拟别的路径直写 REG_51/REG_07）
+t=    400ms  CTCSS     670
+# 芯片被改后 0x0775 报 744
+[ PASS ] 芯片被别的路径改掉 0x0775 也不跟（老实现只报结构体，不读芯片）
+# PTT 抬起 → 50ms
+t=    400ms  PA        0
+t=    400ms  RADIO     0  (1)
+t=    400ms  RX_FREQ   14579681
+t=    400ms  FRONTEND  0
+t=    400ms  AUDIO     1
+t=    400ms  APP       1  (1)
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 本场把表项 0 的 ctcss 改成 885（不在环里 → 5 项环），表项 1 改成 670
+# 场景⑫（TONE-OFF）：音环 670 → 744 → 1413 → 关 → 表值
+t=      0ms  ---- DOPPLER_Start
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# 进页后 phase = 1  $Z = 885（表值）
+[ PASS ] s12 停在就绪页
+[ PASS ] 进页时结构体装的就是表值 885
+# 进页时 $Z 印表值 T88.5：$Z 起点 = 65（"T88.5" → 期望 65）
+[ PASS ] 进页时 $Z 印表值 T88.5
+# SIDE2（换上行亚音）
+# 实际 tone = 670
+[ PASS ] 侧键二不换页
+# 表值 885 第 1 下：$Z = T67.0：$Z 起点 = 65（"T67.0" → 期望 65）
+[ PASS ] 表值 885 第 1 下：$Z = T67.0
+# SIDE2（换上行亚音）
+# 实际 tone = 744
+[ PASS ] 侧键二不换页
+# 表值 885 第 2 下：$Z = T74.4：$Z 起点 = 65（"T74.4" → 期望 65）
+[ PASS ] 表值 885 第 2 下：$Z = T74.4
+# SIDE2（换上行亚音）
+# 实际 tone = 1413
+[ PASS ] 侧键二不换页
+# 表值 885 第 3 下：$Z = T141.3：$Z 起点 = 61（"T141.3" → 期望 61）
+[ PASS ] 表值 885 第 3 下：$Z = T141.3
+# SIDE2（换上行亚音）
+# 实际 tone = 0
+[ PASS ] 侧键二不换页
+# 表值 885 第 4 下：$Z = T--：$Z 起点 = 73（"T--" → 期望 73）
+[ PASS ] 表值 885 第 4 下：$Z = T--
+# SIDE2（换上行亚音）
+# 实际 tone = 885
+[ PASS ] 侧键二不换页
+# 表值 885 第 5 下：$Z = T88.5：$Z 起点 = 65（"T88.5" → 期望 65）
+[ PASS ] 表值 885 第 5 下：$Z = T88.5
+# 表值 670 的条目（条目 1）：环 4 项，关之后直接回 670
+# key 12 短按
+t=    200ms  RX_FREQ   14585000
+# ▼ 之后 phase = 1  $Z = 670
+[ PASS ] ▼ 之后仍在就绪页
+[ PASS ] 切到表值 670 的条目，结构体装的是 670
+# 切条目后 $Z 印 T67.0：$Z 起点 = 65（"T67.0" → 期望 65）
+[ PASS ] 切条目后 $Z 印 T67.0
+# SIDE2（换上行亚音）
+# 实际 tone = 744
+# 表值 670 第 1 下：$Z = T74.4：$Z 起点 = 65（"T74.4" → 期望 65）
+[ PASS ] 表值 670 第 1 下：$Z = T74.4
+# SIDE2（换上行亚音）
+# 实际 tone = 1413
+# 表值 670 第 2 下：$Z = T141.3：$Z 起点 = 61（"T141.3" → 期望 61）
+[ PASS ] 表值 670 第 2 下：$Z = T141.3
+# SIDE2（换上行亚音）
+# 实际 tone = 0
+# 表值 670 第 3 下：$Z = T--：$Z 起点 = 73（"T--" → 期望 73）
+[ PASS ] 表值 670 第 3 下：$Z = T--
+# SIDE2（换上行亚音）
+# 表值 670 第 4 下：$Z = 670
+[ PASS ] 表值 670 在环里 → 关之后直接回 670
+# 第 4 下回到 T67.0（4 项环闭合，没有第 5 站）：$Z 起点 = 65（"T67.0" → 期望 65）
+[ PASS ] 第 4 下回到 T67.0（4 项环闭合，没有第 5 站）
+
+# S13 坏表：表项自检（v7.0.0 守卫）——坏一个字段就整表拒收
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  ---- 好表（正控）
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# 好表 phase = 1（1=READY）
+[ PASS ] 好表 → 就绪页（自检不误杀）
+t=      0ms  ---- pts=0xFFFF
+# pts=0xFFFF：phase = 4（4=EMPTY）  freq10=14580000 data_off=0x1BB000 pts=65535
+[ PASS ] pts=0xFFFF → 整表按空表处理（phase=EMPTY）
+# key 12 短按
+# key 11 短按
+[ PASS ] pts=0xFFFF：空表页按上下键不调谐（无新 EV_RX_FREQ）
+t=    120ms  ---- data_off 指进表头区
+# data_off 指进表头区：phase = 4（4=EMPTY）  freq10=14580000 data_off=0x1BA800 pts=120
+[ PASS ] data_off 指进表头区 → 整表按空表处理（phase=EMPTY）
+# key 12 短按
+# key 11 短按
+[ PASS ] data_off 指进表头区：空表页按上下键不调谐（无新 EV_RX_FREQ）
+t=    240ms  ---- freq10=0
+# freq10=0：phase = 4（4=EMPTY）  freq10=0 data_off=0x1BB000 pts=120
+[ PASS ] freq10=0 → 整表按空表处理（phase=EMPTY）
+# key 12 短按
+# key 11 短按
+[ PASS ] freq10=0：空表页按上下键不调谐（无新 EV_RX_FREQ）
+t=    360ms  ---- 换回好表（自检不是永远拒）
+# 复原后 phase = 1（1=READY）
+[ PASS ] 坏表换回好表 → 又回就绪页
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 场景⑪（AUTO-ARM）：武装必须到点真会跑，跑不了就必须当场出声
+t=      0ms  ---- DOPPLER_Start（时钟未设，DPH_AosLeft 应为 -1）
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+[ PASS ] 时钟未设时也能进就绪页
+t=     50ms  ---- 长按 M 600 ms（时钟未设：能预听，但武装不了）
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+t=     70ms  RX_FREQ   14579680
+t=     80ms  AUDIO     1
+t=     80ms  APP       1  (1)
+# phase = 6（6=PRE）  ExtState=0x04  beep=2
+[ PASS ] 长按 M 进了预听页（与时钟无关）
+[ PASS ] 时钟未设时不得谎报 auto_armed（bit3）
+[ PASS ] 武装被拒时有双响（不能静默吞掉这次长按）
+t=    680ms  ---- EXIT ×2 退出页面
+# key 13 短按
+t=    680ms  AUDIO     0
+t=    680ms  APP       0  (1)
+t=    680ms  RX_FREQ   14580000
+# key 13 短按
+t=    740ms  POWER     1  (14580000)
+t=    740ms  APP       0
+t=    740ms  CTCSS_OFF 0
+[ PASS ] 两次 EXIT 退回主界面
+[ PASS ] DOPPLER_SetClock 接受这组时间
+t=    800ms  ---- DOPPLER_Start（校时后，AOS 在 +5 s）
+t=    800ms  RX_FREQ   14580000
+t=    800ms  FRONTEND  0
+[ PASS ] 校时后进页停在就绪页
+t=    850ms  ---- DOPPLER_SetExtControl(true)：手机接管（没推第二套页面）
+[ PASS ] 接管被接受
+# 接管后 phase = 5（1=READY）  ExtState=0x05
+t=    850ms  ---- 接管中长按 M 600 ms：必须双响拒绝，不得置 auto_armed
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+# 接管中长按后 phase = 5  ExtState=0x05  beep=2
+[ PASS ] 手机接管时不得谎报武装（bit3）
+[ PASS ] 手机接管时武装被拒要双响（不能偷偷挂上）
+t=   1480ms  ---- 交还控制权并退页
+t=   1480ms  RX_FREQ   14580000
+t=   1480ms  FRONTEND  0
+# 交还后芯片 = 14580000（表项标称 14580000）
+[ PASS ] 交还控制权后芯片重装回表项标称频点（Bug 1：不再停在 AOS 偏移）  (芯片 = 14580000)
+[ PASS ] 交还控制权确实下发了一条表项标称频点的 RX_FREQ
+# key 13 短按
+t=   1480ms  POWER     1  (14580000)
+t=   1480ms  APP       0
+t=   1480ms  CTCSS_OFF 0
+# phase = 0（0=OFF）
+[ PASS ] 交还后两次 EXIT 回到主界面
+[ PASS ] 重新校时（AOS 在 +9 s）
+t=   1540ms  ---- DOPPLER_Start（校时，AOS 在 +9 s）
+t=   1540ms  RX_FREQ   14580000
+t=   1540ms  FRONTEND  0
+[ PASS ] 重新进页停在就绪页
+t=   1590ms  ---- 长按 M 600 ms → 预听 + 武装
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+t=   1610ms  AUDIO     1
+t=   1610ms  APP       1  (1)
+t=   1610ms  RX_FREQ   14579680
+# phase = 6（6=PRE）  ExtState=0x0C（bit3=armed）  beep=0
+[ PASS ] 长按 M 落在预听页
+[ PASS ] 长按 M 之后 auto_armed 置真（bit3）
+t=   2220ms  ---- 推进 4 s（AOS 前）：仍应停在预听页
+# AOS 前 phase = 6（6=PRE）  ExtState=0x0C
+[ PASS ] AOS 前 5 s 仍停在预听页（没有提前开跑）
+[ PASS ] 倒计时途中武装位仍然在
+t=   6220ms  ---- 再推进到 AOS 之后（每拍 10 ms，最多 6 s）
+t=   7540ms  AUDIO     0
+t=   7540ms  APP       0  (1)
+t=   7540ms  AUDIO     1
+t=   7540ms  AUDIO     1
+t=   7540ms  APP       1  (1)
+t=   8540ms  AUDIO     0
+t=   8540ms  APP       0  (1)
+t=   8540ms  AUDIO     1
+t=   8540ms  AUDIO     1
+t=   8540ms  APP       1  (1)
+t=   9540ms  AUDIO     0
+t=   9540ms  APP       0  (1)
+t=   9540ms  AUDIO     1
+t=   9540ms  AUDIO     1
+t=   9540ms  APP       1  (1)
+t=  10540ms  RX_FREQ   14579680
+t=  10540ms  FRONTEND  0
+t=  10540ms  AUDIO     0
+t=  10540ms  APP       0  (1)
+t=  10540ms  AUDIO     1
+t=  10540ms  AUDIO     1
+t=  10540ms  APP       1  (1)
+# AOS 后 phase = 2（2=RUN 6=PRE）  芯片 = 14579680（AOS 样点 14579680）
+[ PASS ] AOS 倒计时归零后自动进跟踪页（不需要再短按 M）
+# 自动开跑后的第一条 RX_FREQ = 14579680（AOS 样点 14579680）
+[ PASS ] 自动开跑后芯片被调到 AOS 样点附近（±2 kHz）
+t=  15140ms  RX_FREQ   14579690
+t=  19740ms  RX_FREQ   14579700
+# 截图 04-ais.pgm（<repo>\firmware\tests\sim\out\shots）
+[ PASS ] 再校时（AOS 在 +9 s）
+t=  22590ms  ---- DOPPLER_Start → 长按 M 武装 → 打开 KEY_0 信息子页
+t=  22590ms  RX_FREQ   14580000
+t=  22590ms  FRONTEND  0
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+t=  22660ms  AUDIO     1
+t=  22660ms  APP       1  (1)
+t=  22660ms  RX_FREQ   14579680
+[ PASS ] 武装前先落在预听页
+[ PASS ] 武装位在（bit3）
+# key 0 短按
+t=  23330ms  ---- 信息子页开着，推到 AOS 之后
+t=  28590ms  AUDIO     0
+t=  28590ms  APP       0  (1)
+t=  28590ms  AUDIO     1
+t=  28590ms  AUDIO     1
+t=  28590ms  APP       1  (1)
+t=  29590ms  AUDIO     0
+t=  29590ms  APP       0  (1)
+t=  29590ms  AUDIO     1
+t=  29590ms  AUDIO     1
+t=  29590ms  APP       1  (1)
+t=  30590ms  AUDIO     0
+t=  30590ms  APP       0  (1)
+t=  30590ms  AUDIO     1
+t=  30590ms  AUDIO     1
+t=  30590ms  APP       1  (1)
+t=  31590ms  RX_FREQ   14579680
+t=  31590ms  FRONTEND  0
+t=  31590ms  AUDIO     0
+t=  31590ms  APP       0  (1)
+t=  31590ms  AUDIO     1
+t=  31590ms  AUDIO     1
+t=  31590ms  APP       1  (1)
+# 子页开着、AOS 之后 phase = 2（2=RUN 6=PRE）
+[ PASS ] 信息子页开着也照样到点进跟踪页（Bug 3：子页闸门不许挂起倒计时）
+[ PASS ] 进 RUN 之后武装位已被清掉
+# key 13 短按
+t=  31590ms  AUDIO     0
+t=  31590ms  APP       0  (1)
+# key 13 短按
+t=  31650ms  RX_FREQ   14580000
+# key 13 短按
+t=  31710ms  POWER     1  (14580000)
+t=  31710ms  APP       0
+t=  31710ms  CTCSS_OFF 0
+[ PASS ] 校时到过境前一天（day=9801, sec=15 > aos 10）
+t=  31770ms  ---- 跨日测试：过境在次日 9802，今日 9801 已过同钟点，不许误触发自动开跑
+t=  31770ms  RX_FREQ   14585000
+t=  31770ms  FRONTEND  0
+# 跨日测试 phase = 1（必须 1=READY，2=RUN 即把明天的过境当今天跑了）
+[ PASS ] 次日过境在今日同钟点不得误触发自动开跑（CTRL 25）
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# 场景⑭：静噪开关（KEY_7）+ 各路提示音后必须保持 BK4819_AF_FM
+[ PASS ] s14 校时到 AOS - 5 s
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+t=     50ms  ---- 短按 MENU 进 RUN
+# key 10 短按
+t=     80ms  AUDIO     1
+t=     80ms  APP       1  (1)
+t=     80ms  RX_FREQ   14579680
+[ PASS ] s14 进入 RUN
+[ PASS ] 进入 RUN 时功放开且 AF=FM
+t=    160ms  ---- KEY_7 第 1 次：打开静噪（sql_force_open=false）
+# key 7 短按
+t=    160ms  AUDIO     0
+t=    160ms  APP       0  (1)
+t=    160ms  AUDIO     0
+t=    160ms  APP       0  (1)
+[ PASS ] 打开静噪后功放关闭且 AF=MUTE
+t=    270ms  ---- KEY_7 第 2 次：关闭静噪（sql_force_open=true）
+# key 7 短按
+t=    270ms  AUDIO     1
+t=    270ms  APP       1  (1)
+t=    270ms  AUDIO     0
+t=    270ms  APP       0  (1)
+t=    270ms  AUDIO     1
+t=    270ms  AUDIO     1
+t=    270ms  APP       1  (1)
+[ PASS ] 关闭静噪播完提示音后，功放开且 AF 恢复为 FM（不再被 PlayBeep 打成 MUTE）
+t=    380ms  ---- KEY_7 再开关一轮确认可反复恢复
+# key 7 短按
+t=    380ms  AUDIO     0
+t=    380ms  APP       0  (1)
+t=    380ms  AUDIO     0
+t=    380ms  APP       0  (1)
+# key 7 短按
+t=    470ms  AUDIO     1
+t=    470ms  APP       1  (1)
+t=    470ms  AUDIO     0
+t=    470ms  APP       0  (1)
+t=    470ms  AUDIO     1
+t=    470ms  AUDIO     1
+t=    470ms  APP       1  (1)
+[ PASS ] 再次打开再关闭静噪后，AF 仍为 FM
+t=    560ms  ---- KEY_4 锁发 + 按 PTT 触发禁发提示音
+# key 4 短按
+# key 16 短按
+t=    620ms  AUDIO     1
+t=    620ms  APP       1  (1)
+t=    650ms  PA        0
+t=    650ms  RADIO     0  (1)
+t=    650ms  RX_FREQ   14579681
+t=    650ms  FRONTEND  0
+t=    650ms  AUDIO     1
+t=    650ms  APP       1  (1)
+[ PASS ] 禁发提示音后 AF 仍为 FM
+# key 13 短按
+t=    710ms  AUDIO     0
+t=    710ms  APP       0  (1)
+# key 13 短按
+t=    770ms  RX_FREQ   14580000
+# key 13 短按
+t=    830ms  POWER     1  (14580000)
+t=    830ms  APP       0
+t=    830ms  CTCSS_OFF 0
+[ PASS ] s14 重置时钟到 AOS - 4 s
+t=    890ms  RX_FREQ   14580000
+t=    890ms  FRONTEND  0
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+t=    960ms  AUDIO     1
+t=    960ms  APP       1  (1)
+t=    960ms  RX_FREQ   14579680
+[ PASS ] s14 长按 M 进 PRE 武装
+[ PASS ] 进入 PRE 时功放开且 AF=FM
+t=   1570ms  ---- 推进 2 s 触发 PRE 倒计时播音
+t=   1890ms  AUDIO     0
+t=   1890ms  APP       0  (1)
+t=   1890ms  AUDIO     1
+t=   1890ms  AUDIO     1
+t=   1890ms  APP       1  (1)
+t=   2890ms  AUDIO     0
+t=   2890ms  APP       0  (1)
+t=   2890ms  AUDIO     1
+t=   2890ms  AUDIO     1
+t=   2890ms  APP       1  (1)
+[ PASS ] PRE 倒计时提示音后 AF 仍为 FM
+t=   3570ms  ---- 推进 3 s 跨过 AOS 触发双响并自动进 RUN
+t=   3890ms  AUDIO     0
+t=   3890ms  APP       0  (1)
+t=   3890ms  AUDIO     1
+t=   3890ms  AUDIO     1
+t=   3890ms  APP       1  (1)
+t=   4890ms  RX_FREQ   14579680
+t=   4890ms  FRONTEND  0
+t=   4890ms  AUDIO     0
+t=   4890ms  APP       0  (1)
+t=   4890ms  AUDIO     1
+t=   4890ms  AUDIO     1
+t=   4890ms  APP       1  (1)
+[ PASS ] s14 到点自动进 RUN
+[ PASS ] AOS 双响提示音后 AF 仍为 FM
+t=   6570ms  ---- 跑到过境结束触发 LOS 提示音并进 POST
+t=   9490ms  RX_FREQ   14579690
+t=  14090ms  RX_FREQ   14579700
+t=  18690ms  RX_FREQ   14579710
+t=  23490ms  RX_FREQ   14579720
+t=  28090ms  RX_FREQ   14579730
+t=  32690ms  RX_FREQ   14579740
+t=  37290ms  RX_FREQ   14579750
+t=  41890ms  RX_FREQ   14579760
+t=  46690ms  RX_FREQ   14579770
+t=  51290ms  RX_FREQ   14579780
+t=  55890ms  RX_FREQ   14579790
+t=  60690ms  RX_FREQ   14579800
+t=  65290ms  RX_FREQ   14579810
+t=  69890ms  RX_FREQ   14579820
+t=  74490ms  RX_FREQ   14579830
+t=  79290ms  RX_FREQ   14579840
+t=  83890ms  RX_FREQ   14579850
+t=  88490ms  RX_FREQ   14579860
+t=  93090ms  RX_FREQ   14579870
+t=  97690ms  RX_FREQ   14579880
+t= 102490ms  RX_FREQ   14579890
+t= 107090ms  RX_FREQ   14579900
+t= 111690ms  RX_FREQ   14579910
+t= 116290ms  RX_FREQ   14579920
+t= 121090ms  RX_FREQ   14579930
+t= 125690ms  RX_FREQ   14579940
+t= 130290ms  RX_FREQ   14579950
+t= 134890ms  RX_FREQ   14579960
+t= 139690ms  RX_FREQ   14579970
+t= 144290ms  RX_FREQ   14579980
+t= 148890ms  RX_FREQ   14579990
+t= 153490ms  RX_FREQ   14580000
+t= 158090ms  RX_FREQ   14580010
+t= 162890ms  RX_FREQ   14580020
+t= 167490ms  RX_FREQ   14580030
+t= 172090ms  RX_FREQ   14580040
+t= 176690ms  RX_FREQ   14580050
+t= 181490ms  RX_FREQ   14580060
+t= 186090ms  RX_FREQ   14580070
+t= 190690ms  RX_FREQ   14580080
+t= 195290ms  RX_FREQ   14580090
+t= 199890ms  RX_FREQ   14580100
+t= 204690ms  RX_FREQ   14580110
+t= 209290ms  RX_FREQ   14580120
+t= 213890ms  RX_FREQ   14580130
+t= 218490ms  RX_FREQ   14580140
+t= 223290ms  RX_FREQ   14580150
+t= 227890ms  RX_FREQ   14580160
+t= 232490ms  RX_FREQ   14580170
+t= 237090ms  RX_FREQ   14580180
+t= 241890ms  RX_FREQ   14580190
+t= 246490ms  RX_FREQ   14580200
+t= 251090ms  RX_FREQ   14580210
+t= 255690ms  RX_FREQ   14580220
+t= 260490ms  RX_FREQ   14580230
+t= 265090ms  RX_FREQ   14580240
+t= 269690ms  RX_FREQ   14580250
+t= 274290ms  RX_FREQ   14580260
+t= 279090ms  RX_FREQ   14580270
+t= 283690ms  RX_FREQ   14580280
+t= 288290ms  RX_FREQ   14580290
+t= 292890ms  RX_FREQ   14580300
+t= 297690ms  RX_FREQ   14580310
+t= 302690ms  RX_FREQ   14580315
+t= 307690ms  RX_FREQ   14580309
+t= 312090ms  RX_FREQ   14580299
+t= 316690ms  RX_FREQ   14580289
+t= 321290ms  RX_FREQ   14580279
+t= 326090ms  RX_FREQ   14580269
+t= 330690ms  RX_FREQ   14580259
+t= 335290ms  RX_FREQ   14580249
+t= 339890ms  RX_FREQ   14580239
+t= 344690ms  RX_FREQ   14580229
+t= 349290ms  RX_FREQ   14580219
+t= 353890ms  RX_FREQ   14580209
+t= 358490ms  RX_FREQ   14580199
+t= 363090ms  RX_FREQ   14580189
+t= 367890ms  RX_FREQ   14580179
+t= 372490ms  RX_FREQ   14580169
+t= 377090ms  RX_FREQ   14580159
+t= 381890ms  RX_FREQ   14580149
+t= 386490ms  RX_FREQ   14580139
+t= 391090ms  RX_FREQ   14580129
+t= 395690ms  RX_FREQ   14580119
+t= 400490ms  RX_FREQ   14580109
+t= 405090ms  RX_FREQ   14580099
+t= 409690ms  RX_FREQ   14580089
+t= 414290ms  RX_FREQ   14580079
+t= 418890ms  RX_FREQ   14580069
+t= 423690ms  RX_FREQ   14580059
+t= 428290ms  RX_FREQ   14580049
+t= 432890ms  RX_FREQ   14580039
+t= 437490ms  RX_FREQ   14580029
+t= 442290ms  RX_FREQ   14580019
+t= 446890ms  RX_FREQ   14580009
+t= 451490ms  RX_FREQ   14579999
+t= 456090ms  RX_FREQ   14579989
+t= 460690ms  RX_FREQ   14579979
+t= 465490ms  RX_FREQ   14579969
+t= 470090ms  RX_FREQ   14579959
+t= 474690ms  RX_FREQ   14579949
+t= 479290ms  RX_FREQ   14579939
+t= 484090ms  RX_FREQ   14579929
+t= 488690ms  RX_FREQ   14579919
+t= 493290ms  RX_FREQ   14579909
+t= 497890ms  RX_FREQ   14579899
+t= 502690ms  RX_FREQ   14579889
+t= 507290ms  RX_FREQ   14579879
+t= 511890ms  RX_FREQ   14579869
+t= 516490ms  RX_FREQ   14579859
+t= 521290ms  RX_FREQ   14579849
+t= 525890ms  RX_FREQ   14579839
+t= 530490ms  RX_FREQ   14579829
+t= 535090ms  RX_FREQ   14579819
+t= 539890ms  RX_FREQ   14579809
+t= 544490ms  RX_FREQ   14579799
+t= 549090ms  RX_FREQ   14579789
+t= 553690ms  RX_FREQ   14579779
+t= 558490ms  RX_FREQ   14579769
+t= 563090ms  RX_FREQ   14579759
+t= 567690ms  RX_FREQ   14579749
+t= 572290ms  RX_FREQ   14579739
+t= 576890ms  RX_FREQ   14579729
+t= 581690ms  RX_FREQ   14579719
+t= 586290ms  RX_FREQ   14579709
+t= 590890ms  RX_FREQ   14579699
+t= 595690ms  RX_FREQ   14579689
+t= 600690ms  RX_FREQ   14579680
+t= 604890ms  AUDIO     0
+t= 604890ms  APP       0  (1)
+t= 604890ms  AUDIO     1
+t= 604890ms  AUDIO     1
+t= 604890ms  APP       1  (1)
+[ PASS ] s14 到点自动进 POST
+[ PASS ] LOS 提示音后 AF 仍为 FM
+# key 13 短按
+t= 606770ms  AUDIO     0
+t= 606770ms  APP       0  (1)
+t= 606770ms  RX_FREQ   14580000
+# key 13 短按
+t= 606830ms  POWER     1  (14580000)
+t= 606830ms  APP       0
+t= 606830ms  CTCSS_OFF 0
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# s15 down=43780000 up=14599000 offset=10000 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   43781050
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 43781050)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   14598667
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 14598667)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 14598667)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   43781050
+t=    220ms  FRONTEND  1
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 43781050)
+t=    250ms  CTCSS     744
+t=    250ms  POWER     7  (14580000)
+t=    250ms  AUDIO     0
+t=    250ms  TX_FREQ   14598667
+t=    250ms  PA        1
+t=    250ms  CTCSS     744
+t=    250ms  RADIO     1
+[ PASS ] s15 侧键一与 PTT 补偿一致  (芯片 = 14598667)
+t=    250ms  PA        0
+t=    250ms  RADIO     0  (1)
+t=    250ms  TX_FREQ   43781050
+t=    250ms  FRONTEND  1
+t=    250ms  AUDIO     1
+t=    250ms  APP       1  (1)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   43780000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+t=    370ms  RX_FREQ   14580000
+t=    370ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43779000
+# s15 down=43780000 up=14599000 offset=-10000 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   43779050
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 43779050)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   14599333
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 14599333)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 14599333)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   43779050
+t=    220ms  FRONTEND  1
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 43779050)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   43780000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+t=    370ms  RX_FREQ   14580000
+t=    370ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14599000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   14599320
+# s15 down=14599000 up=43780000 offset=3200 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   14599370
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 14599370)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   43779040
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 43779040)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 43779040)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   14599370
+t=    220ms  FRONTEND  0
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 14599370)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   14599000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+t=    370ms  RX_FREQ   14580000
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14599000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   14598680
+# s15 down=14599000 up=43780000 offset=-3200 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   14598730
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 14598730)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   43780960
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 43780960)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 43780960)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   14598730
+t=    220ms  FRONTEND  0
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 14598730)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   14599000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+t=    370ms  RX_FREQ   14580000
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   14580320
+# s15 down=14580000 up=14599000 offset=3200 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   14580370
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 14580370)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   14598680
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 14598680)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 14598680)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   14580370
+t=    220ms  FRONTEND  0
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 14580370)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   14580000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   14579999
+# s15 down=14580000 up=14580000 offset=-5 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   14580050
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 14580050)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   14580001
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 14580001)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 14580001)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   14580050
+t=    220ms  FRONTEND  0
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 14580050)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   14580000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   14580001
+# s15 down=14580000 up=14580000 offset=5 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   14580051
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 14580051)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   14579999
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 14579999)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 14579999)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   14580051
+t=    220ms  FRONTEND  0
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 14580051)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   14580000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43500000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43496723
+# s15 down=43500000 up=14500000 offset=-32768 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   43496773
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 43496773)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   14501092
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 14501092)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 14501092)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   43496773
+t=    220ms  FRONTEND  1
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 43496773)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   43500000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+t=    370ms  RX_FREQ   14580000
+t=    370ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14500000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   14503277
+# s15 down=14500000 up=43500000 offset=32767 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   14503327
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 14503327)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   43490170
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 43490170)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 43490170)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   14503327
+t=    220ms  FRONTEND  0
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 14503327)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   14500000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+t=    370ms  RX_FREQ   14580000
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14599000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+# s15 down=14599000 up=43780000 offset=0 Hz
+# key 2 短按
+t=     60ms  RX_FREQ   14599050
+[ PASS ] s15 下行微调后就近取整到 10 Hz  (芯片 = 14599050)
+# PTT 按下 100ms
+t=    120ms  CTCSS     744
+t=    120ms  POWER     7  (14580000)
+t=    120ms  AUDIO     0
+t=    120ms  TX_FREQ   43780000
+t=    120ms  PA        1
+t=    120ms  CTCSS     744
+t=    120ms  RADIO     1
+[ PASS ] s15 PTT 上行按载频比例反向补偿  (芯片 = 43780000)
+[ PASS ] s15 发射 VFO 与芯片一致  (芯片 = 43780000)
+# PTT 抬起 → 30ms
+t=    220ms  PA        0
+t=    220ms  RADIO     0  (1)
+t=    220ms  RX_FREQ   14599050
+t=    220ms  FRONTEND  0
+t=    220ms  AUDIO     1
+t=    220ms  APP       1  (1)
+[ PASS ] s15 松手回到含微调的下行  (芯片 = 14599050)
+# key 13 短按
+t=    250ms  AUDIO     0
+t=    250ms  APP       0  (1)
+# key 13 短按
+t=    310ms  RX_FREQ   14599000
+# key 13 短按
+t=    370ms  POWER     1  (14580000)
+t=    370ms  APP       0
+t=    370ms  CTCSS_OFF 0
+t=    370ms  RX_FREQ   14580000
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43780300
+# s16 v5 20 frames / 4 s: 0 sample reads
+[ PASS ] s16 追频和刷新共用同一对样点
+[ PASS ] s16 缓存命中时下行不变  (芯片 = 43780300)
+t=   4060ms  FLASH     1814528  (12)
+[ PASS ] s16 就地写表
+# key 5 短按
+t=   4060ms  RX_FREQ   43779800
+[ PASS ] s16 写表后不得使用旧样点  (芯片 = 43779800)
+t=   4120ms  FLASH     1814528
+[ PASS ] s16 擦除样点扇区
+# key 5 短按
+t=   4120ms  RX_FREQ   43780000
+[ PASS ] s16 擦除后不得使用旧样点  (芯片 = 43780000)
+# key 5 短按
+t=   4180ms  RX_FREQ   43779800
+[ PASS ] s16 重载同序号新表后读取末点  (芯片 = 43779800)
+[ PASS ] s16 末点只读一个样点，不越过表区
+# key 13 短按
+t=   4240ms  AUDIO     0
+t=   4240ms  APP       0  (1)
+# key 13 短按
+t=   4300ms  RX_FREQ   43780000
+# key 13 短按
+t=   4360ms  POWER     1  (14580000)
+t=   4360ms  APP       0
+t=   4360ms  CTCSS_OFF 0
+t=   4360ms  RX_FREQ   14580000
+t=   4360ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43780300
+# s16 v6 20 frames / 4 s: 0 sample reads
+[ PASS ] s16 追频和刷新共用同一对样点
+[ PASS ] s16 缓存命中时下行不变  (芯片 = 43780300)
+t=   4060ms  FLASH     1814528  (16)
+[ PASS ] s16 就地写表
+# key 5 短按
+t=   4060ms  RX_FREQ   43779800
+[ PASS ] s16 写表后不得使用旧样点  (芯片 = 43779800)
+t=   4120ms  FLASH     1814528
+[ PASS ] s16 擦除样点扇区
+# key 5 短按
+t=   4120ms  RX_FREQ   43780000
+[ PASS ] s16 擦除后不得使用旧样点  (芯片 = 43780000)
+# key 5 短按
+t=   4180ms  RX_FREQ   43779800
+[ PASS ] s16 重载同序号新表后读取末点  (芯片 = 43779800)
+[ PASS ] s16 末点只读一个样点，不越过表区
+# key 13 短按
+t=   4240ms  AUDIO     0
+t=   4240ms  APP       0  (1)
+# key 13 短按
+t=   4300ms  RX_FREQ   43780000
+# key 13 短按
+t=   4360ms  POWER     1  (14580000)
+t=   4360ms  APP       0
+t=   4360ms  CTCSS_OFF 0
+t=   4360ms  RX_FREQ   14580000
+t=   4360ms  FRONTEND  0
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# key 3 短按
+t=      0ms  APP       1
+# key 6 短按
+t=     60ms  POWER     6  (14580000)
+[ PASS ] s17 页内切窄带
+# key 13 短按
+t=    120ms  POWER     1  (14580000)
+t=    120ms  POWER     3  (43850000)
+t=    120ms  APP       0
+t=    120ms  CTCSS_OFF 0
+t=    120ms  RX_FREQ   43850000
+t=    120ms  FRONTEND  1
+[ PASS ] s17 分离的收发 VFO 带宽分别恢复
+[ PASS ] s17 分离的收发 VFO 功率分别恢复
+[ PASS ] s17 退出恢复原接收 VFO 频率  (芯片 = 43850000)
+[ PASS ] s17 TX 侧原接收频率不被覆盖  (芯片 = 14580000)
+[ PASS ] s17 退出恢复芯片滤波器
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   14579680
+# PTT 按下 100ms
+t=     60ms  CTCSS     744
+t=     60ms  POWER     7  (14599000)
+t=     60ms  AUDIO     0
+t=     60ms  TX_FREQ   14599320
+t=     60ms  PA        1
+t=     60ms  CTCSS     744
+t=     60ms  RADIO     1
+[ PASS ] s17 倒频状态下实际发射配置与芯片一致  (芯片 = 14599320)
+[ PASS ] s17 倒频状态下接收配置未被临时发射改写  (芯片 = 14599000)
+# PTT 抬起 → 100ms
+t=    160ms  PA        0
+t=    160ms  RADIO     0  (1)
+t=    160ms  RX_FREQ   14579680
+t=    160ms  FRONTEND  0
+t=    160ms  AUDIO     1
+t=    160ms  APP       1  (1)
+# key 13 短按
+t=    260ms  AUDIO     0
+t=    260ms  APP       0  (1)
+# key 13 短按
+t=    320ms  RX_FREQ   14580000
+# key 13 短按
+t=    380ms  POWER     1  (14599000)
+t=    380ms  APP       0
+t=    380ms  CTCSS_OFF 0
+t=    380ms  RX_FREQ   14599000
+[ PASS ] s17 倒频退出后恢复频率和亚音
+[ PASS ] s17 倒频退出后硬件回到原接收频率  (芯片 = 14599000)
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+# key 10 短按
+[ PASS ] s18 拒绝超出 PC 和手机表格式范围的频率
+# key 13 短按
+t=     60ms  POWER     1  (14580000)
+t=     60ms  APP       0
+t=     60ms  CTCSS_OFF 0
+t=     60ms  RX_FREQ   14580000
+t=     60ms  FRONTEND  0
+# key 10 短按
+[ PASS ] s18 拒绝超出 PC 和手机表格式范围的频率
+# key 13 短按
+t=    180ms  POWER     1  (14580000)
+t=    180ms  APP       0
+t=    180ms  CTCSS_OFF 0
+t=    180ms  RX_FREQ   14580000
+t=    180ms  FRONTEND  0
+# key 10 短按
+[ PASS ] s18 拒绝超出 PC 和手机表格式范围的频率
+# key 13 短按
+t=    300ms  POWER     1  (14580000)
+t=    300ms  APP       0
+t=    300ms  CTCSS_OFF 0
+t=    300ms  RX_FREQ   14580000
+t=    300ms  FRONTEND  0
+# key 10 短按
+[ PASS ] s18 拒绝超出 PC 和手机表格式范围的频率
+# key 13 短按
+t=    420ms  POWER     1  (14580000)
+t=    420ms  APP       0
+t=    420ms  CTCSS_OFF 0
+t=    420ms  RX_FREQ   14580000
+t=    420ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   1000000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   1000010
+# PTT 按下 50ms
+t=     60ms  AUDIO     1
+t=     60ms  APP       1  (1)
+# PTT 抬起 → 30ms
+t=    110ms  PA        0
+t=    110ms  RADIO     0  (1)
+t=    110ms  RX_FREQ   1000010
+t=    110ms  FRONTEND  0
+t=    110ms  AUDIO     1
+t=    110ms  APP       1  (1)
+[ PASS ] s18 最低合法下行、上行为零仍可收且禁发
+# key 13 短按
+t=    140ms  AUDIO     0
+t=    140ms  APP       0  (1)
+# key 13 短按
+t=    200ms  RX_FREQ   1000000
+# key 13 短按
+t=    260ms  POWER     1  (14580000)
+t=    260ms  APP       0
+t=    260ms  CTCSS_OFF 0
+t=    260ms  RX_FREQ   14580000
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# s19 READY 20 frames: 3 sample reads
+[ PASS ] s19 READY 频移范围只读取首中尾各一次
+# key 10 长按 600ms（真机顺序：短按 20ms → held 400ms）
+t=     20ms  AUDIO     1
+t=     20ms  APP       1  (1)
+t=     20ms  RX_FREQ   14579680
+# s19 PRE 20 frames: 0 sample reads
+[ PASS ] s19 预听复用当前星的频移范围和首样点
+# key 13 短按
+t=    630ms  AUDIO     0
+t=    630ms  APP       0  (1)
+t=    630ms  RX_FREQ   14580000
+# key 12 短按
+t=    690ms  RX_FREQ   14585000
+# key 10 短按
+t=    780ms  AUDIO     1
+t=    780ms  APP       1  (1)
+t=    780ms  RX_FREQ   14584850
+[ PASS ] s19 切星后同样点序号读取新卫星数据  (芯片 = 14584850)
+# key 13 短按
+t=    810ms  AUDIO     0
+t=    810ms  APP       0  (1)
+# key 13 短按
+t=    870ms  RX_FREQ   14580000
+# key 13 短按
+t=    930ms  POWER     1  (14580000)
+t=    930ms  APP       0
+t=    930ms  CTCSS_OFF 0
+t=    990ms  RX_FREQ   14580000
+t=    990ms  FRONTEND  0
+# key 10 短按
+t=   1020ms  AUDIO     1
+t=   1020ms  APP       1  (1)
+t=   1020ms  RX_FREQ   14583277
+t=   1220ms  RX_FREQ   14583257
+t=   1420ms  RX_FREQ   14583237
+t=   1620ms  RX_FREQ   14583217
+t=   1820ms  RX_FREQ   14583197
+t=   2020ms  RX_FREQ   14583177
+t=   2220ms  RX_FREQ   14583157
+t=   2420ms  RX_FREQ   14583137
+t=   2620ms  RX_FREQ   14583117
+t=   2820ms  RX_FREQ   14583097
+t=   3020ms  RX_FREQ   14583077
+t=   3220ms  RX_FREQ   14583057
+t=   3420ms  RX_FREQ   14583037
+t=   3620ms  RX_FREQ   14583017
+t=   3820ms  RX_FREQ   14582997
+t=   4020ms  RX_FREQ   14582977
+t=   4220ms  RX_FREQ   14582957
+t=   4420ms  RX_FREQ   14582937
+t=   4620ms  RX_FREQ   14582917
+t=   4820ms  RX_FREQ   14582897
+t=   5020ms  RX_FREQ   14582877
+t=   5220ms  RX_FREQ   14582857
+t=   5420ms  RX_FREQ   14582837
+t=   5620ms  RX_FREQ   14582817
+t=   5820ms  RX_FREQ   14582797
+t=   6020ms  RX_FREQ   14582777
+t=   6220ms  RX_FREQ   14582757
+t=   6420ms  RX_FREQ   14582737
+t=   6620ms  RX_FREQ   14582717
+t=   6820ms  RX_FREQ   14582697
+t=   7020ms  RX_FREQ   14582677
+t=   7220ms  RX_FREQ   14582657
+t=   7420ms  RX_FREQ   14582637
+t=   7620ms  RX_FREQ   14582617
+t=   7820ms  RX_FREQ   14582597
+t=   8020ms  RX_FREQ   14582577
+t=   8220ms  RX_FREQ   14582557
+t=   8420ms  RX_FREQ   14582537
+t=   8620ms  RX_FREQ   14582517
+t=   8820ms  RX_FREQ   14582497
+t=   9020ms  RX_FREQ   14582477
+t=   9220ms  RX_FREQ   14582457
+t=   9420ms  RX_FREQ   14582437
+t=   9620ms  RX_FREQ   14582417
+t=   9820ms  RX_FREQ   14582397
+t=  10020ms  RX_FREQ   14582377
+t=  10220ms  RX_FREQ   14582357
+t=  10420ms  RX_FREQ   14582337
+t=  10620ms  RX_FREQ   14582317
+t=  10820ms  RX_FREQ   14582297
+t=  11020ms  RX_FREQ   14582277
+t=  11220ms  RX_FREQ   14582257
+t=  11420ms  RX_FREQ   14582237
+t=  11620ms  RX_FREQ   14582217
+t=  11820ms  RX_FREQ   14582197
+t=  12020ms  RX_FREQ   14582177
+t=  12220ms  RX_FREQ   14582157
+t=  12420ms  RX_FREQ   14582137
+t=  12620ms  RX_FREQ   14582117
+t=  12820ms  RX_FREQ   14582097
+t=  13020ms  RX_FREQ   14582077
+t=  13220ms  RX_FREQ   14582057
+t=  13420ms  RX_FREQ   14582037
+t=  13620ms  RX_FREQ   14582017
+t=  13820ms  RX_FREQ   14581997
+t=  14020ms  RX_FREQ   14581977
+t=  14220ms  RX_FREQ   14581957
+t=  14420ms  RX_FREQ   14581937
+t=  14620ms  RX_FREQ   14581917
+t=  14820ms  RX_FREQ   14581897
+t=  15020ms  RX_FREQ   14581877
+t=  15220ms  RX_FREQ   14581857
+t=  15420ms  RX_FREQ   14581837
+t=  15620ms  RX_FREQ   14581817
+t=  15820ms  RX_FREQ   14581797
+t=  16020ms  RX_FREQ   14581777
+t=  16220ms  RX_FREQ   14581757
+t=  16420ms  RX_FREQ   14581737
+t=  16620ms  RX_FREQ   14581717
+t=  16820ms  RX_FREQ   14581697
+t=  17020ms  RX_FREQ   14581677
+t=  17220ms  RX_FREQ   14581657
+t=  17420ms  RX_FREQ   14581637
+t=  17620ms  RX_FREQ   14581617
+t=  17820ms  RX_FREQ   14581597
+t=  18020ms  RX_FREQ   14581577
+t=  18220ms  RX_FREQ   14581557
+t=  18420ms  RX_FREQ   14581537
+t=  18620ms  RX_FREQ   14581517
+t=  18820ms  RX_FREQ   14581497
+t=  19020ms  RX_FREQ   14581477
+t=  19220ms  RX_FREQ   14581457
+t=  19420ms  RX_FREQ   14581437
+t=  19620ms  RX_FREQ   14581417
+t=  19820ms  RX_FREQ   14581397
+t=  20020ms  RX_FREQ   14581377
+t=  20220ms  RX_FREQ   14581357
+t=  20420ms  RX_FREQ   14581337
+t=  20620ms  RX_FREQ   14581317
+t=  20820ms  RX_FREQ   14581297
+t=  21020ms  RX_FREQ   14581277
+t=  21220ms  RX_FREQ   14581257
+t=  21420ms  RX_FREQ   14581237
+t=  21620ms  RX_FREQ   14581217
+t=  21820ms  RX_FREQ   14581197
+t=  22020ms  RX_FREQ   14581177
+t=  22220ms  RX_FREQ   14581157
+t=  22420ms  RX_FREQ   14581137
+t=  22620ms  RX_FREQ   14581117
+t=  22820ms  RX_FREQ   14581097
+t=  23020ms  RX_FREQ   14581077
+t=  23220ms  RX_FREQ   14581057
+t=  23420ms  RX_FREQ   14581037
+t=  23620ms  RX_FREQ   14581017
+t=  23820ms  RX_FREQ   14580997
+t=  24020ms  RX_FREQ   14580977
+t=  24220ms  RX_FREQ   14580957
+t=  24420ms  RX_FREQ   14580937
+t=  24620ms  RX_FREQ   14580917
+t=  24820ms  RX_FREQ   14580897
+t=  25020ms  RX_FREQ   14580877
+t=  25220ms  RX_FREQ   14580857
+t=  25420ms  RX_FREQ   14580837
+t=  25620ms  RX_FREQ   14580817
+t=  25820ms  RX_FREQ   14580797
+t=  26020ms  RX_FREQ   14580777
+t=  26220ms  RX_FREQ   14580757
+t=  26420ms  RX_FREQ   14580737
+t=  26620ms  RX_FREQ   14580717
+t=  26820ms  RX_FREQ   14580697
+t=  27020ms  RX_FREQ   14580677
+t=  27220ms  RX_FREQ   14580657
+t=  27420ms  RX_FREQ   14580637
+t=  27620ms  RX_FREQ   14580617
+t=  27820ms  RX_FREQ   14580597
+t=  28020ms  RX_FREQ   14580577
+t=  28220ms  RX_FREQ   14580557
+t=  28420ms  RX_FREQ   14580537
+t=  28620ms  RX_FREQ   14580517
+t=  28820ms  RX_FREQ   14580497
+t=  29020ms  RX_FREQ   14580477
+t=  29220ms  RX_FREQ   14580457
+t=  29420ms  RX_FREQ   14580437
+t=  29620ms  RX_FREQ   14580417
+t=  29820ms  RX_FREQ   14580397
+t=  30020ms  RX_FREQ   14580377
+t=  30220ms  RX_FREQ   14580357
+t=  30420ms  RX_FREQ   14580337
+t=  30620ms  RX_FREQ   14580317
+t=  30820ms  RX_FREQ   14580297
+t=  31020ms  RX_FREQ   14580277
+t=  31220ms  RX_FREQ   14580257
+t=  31420ms  RX_FREQ   14580237
+t=  31620ms  RX_FREQ   14580217
+t=  31820ms  RX_FREQ   14580197
+t=  32020ms  RX_FREQ   14580177
+t=  32220ms  RX_FREQ   14580157
+t=  32420ms  RX_FREQ   14580137
+t=  32620ms  RX_FREQ   14580117
+t=  32820ms  RX_FREQ   14580097
+t=  33020ms  RX_FREQ   14580077
+t=  33220ms  RX_FREQ   14580057
+t=  33420ms  RX_FREQ   14580037
+t=  33620ms  RX_FREQ   14580017
+t=  33820ms  RX_FREQ   14579997
+t=  34020ms  RX_FREQ   14579977
+t=  34220ms  RX_FREQ   14579957
+t=  34420ms  RX_FREQ   14579937
+t=  34620ms  RX_FREQ   14579917
+t=  34820ms  RX_FREQ   14579897
+t=  35020ms  RX_FREQ   14579877
+t=  35220ms  RX_FREQ   14579857
+t=  35420ms  RX_FREQ   14579837
+t=  35620ms  RX_FREQ   14579817
+t=  35820ms  RX_FREQ   14579797
+t=  36020ms  RX_FREQ   14579777
+t=  36220ms  RX_FREQ   14579757
+t=  36420ms  RX_FREQ   14579737
+t=  36620ms  RX_FREQ   14579717
+t=  36820ms  RX_FREQ   14579697
+t=  37020ms  RX_FREQ   14579677
+t=  37220ms  RX_FREQ   14579657
+t=  37420ms  RX_FREQ   14579637
+t=  37620ms  RX_FREQ   14579617
+t=  37820ms  RX_FREQ   14579597
+t=  38020ms  RX_FREQ   14579577
+t=  38220ms  RX_FREQ   14579557
+t=  38420ms  RX_FREQ   14579537
+t=  38620ms  RX_FREQ   14579517
+t=  38820ms  RX_FREQ   14579497
+t=  39020ms  RX_FREQ   14579477
+t=  39220ms  RX_FREQ   14579457
+t=  39420ms  RX_FREQ   14579437
+t=  39620ms  RX_FREQ   14579417
+t=  39820ms  RX_FREQ   14579397
+t=  40020ms  RX_FREQ   14579377
+t=  40220ms  RX_FREQ   14579357
+t=  40420ms  RX_FREQ   14579337
+t=  40620ms  RX_FREQ   14579317
+t=  40820ms  RX_FREQ   14579297
+t=  41020ms  RX_FREQ   14579277
+t=  41220ms  RX_FREQ   14579257
+t=  41420ms  RX_FREQ   14579237
+t=  41620ms  RX_FREQ   14579217
+t=  41820ms  RX_FREQ   14579197
+t=  42020ms  RX_FREQ   14579177
+t=  42220ms  RX_FREQ   14579157
+t=  42420ms  RX_FREQ   14579137
+t=  42620ms  RX_FREQ   14579117
+t=  42820ms  RX_FREQ   14579097
+t=  43020ms  RX_FREQ   14579077
+t=  43220ms  RX_FREQ   14579057
+t=  43420ms  RX_FREQ   14579037
+t=  43620ms  RX_FREQ   14579017
+t=  43820ms  RX_FREQ   14578997
+t=  44020ms  RX_FREQ   14578977
+t=  44220ms  RX_FREQ   14578957
+t=  44420ms  RX_FREQ   14578937
+t=  44620ms  RX_FREQ   14578917
+# key 5 短按
+t=  44720ms  RX_FREQ   14578907
+[ PASS ] s19 大步长跨零插值与独立期望一致  (芯片 = 14578907)
+t=  44820ms  RX_FREQ   14578897
+t=  45020ms  RX_FREQ   14578877
+t=  45220ms  RX_FREQ   14578857
+t=  45420ms  RX_FREQ   14578837
+t=  45620ms  RX_FREQ   14578817
+t=  45820ms  RX_FREQ   14578797
+t=  46020ms  RX_FREQ   14578777
+t=  46220ms  RX_FREQ   14578757
+t=  46420ms  RX_FREQ   14578737
+t=  46620ms  RX_FREQ   14578717
+t=  46820ms  RX_FREQ   14578697
+t=  47020ms  RX_FREQ   14578677
+t=  47220ms  RX_FREQ   14578657
+t=  47420ms  RX_FREQ   14578637
+t=  47620ms  RX_FREQ   14578617
+t=  47820ms  RX_FREQ   14578597
+t=  48020ms  RX_FREQ   14578577
+t=  48220ms  RX_FREQ   14578557
+t=  48420ms  RX_FREQ   14578537
+t=  48620ms  RX_FREQ   14578517
+t=  48820ms  RX_FREQ   14578497
+t=  49020ms  RX_FREQ   14578477
+t=  49220ms  RX_FREQ   14578457
+t=  49420ms  RX_FREQ   14578437
+t=  49620ms  RX_FREQ   14578417
+t=  49820ms  RX_FREQ   14578397
+t=  50020ms  RX_FREQ   14578377
+t=  50220ms  RX_FREQ   14578357
+t=  50420ms  RX_FREQ   14578337
+t=  50620ms  RX_FREQ   14578317
+t=  50820ms  RX_FREQ   14578297
+t=  51020ms  RX_FREQ   14578277
+t=  51220ms  RX_FREQ   14578257
+t=  51420ms  RX_FREQ   14578237
+t=  51620ms  RX_FREQ   14578217
+t=  51820ms  RX_FREQ   14578197
+t=  52020ms  RX_FREQ   14578177
+t=  52220ms  RX_FREQ   14578157
+t=  52420ms  RX_FREQ   14578137
+t=  52620ms  RX_FREQ   14578117
+t=  52820ms  RX_FREQ   14578097
+t=  53020ms  RX_FREQ   14578077
+t=  53220ms  RX_FREQ   14578057
+t=  53420ms  RX_FREQ   14578037
+t=  53620ms  RX_FREQ   14578017
+t=  53820ms  RX_FREQ   14577997
+t=  54020ms  RX_FREQ   14577977
+t=  54220ms  RX_FREQ   14577957
+t=  54420ms  RX_FREQ   14577937
+t=  54620ms  RX_FREQ   14577917
+t=  54820ms  RX_FREQ   14577897
+t=  55020ms  RX_FREQ   14577877
+t=  55220ms  RX_FREQ   14577857
+t=  55420ms  RX_FREQ   14577837
+t=  55620ms  RX_FREQ   14577817
+t=  55820ms  RX_FREQ   14577797
+t=  56020ms  RX_FREQ   14577777
+t=  56220ms  RX_FREQ   14577757
+t=  56420ms  RX_FREQ   14577737
+t=  56620ms  RX_FREQ   14577717
+t=  56820ms  RX_FREQ   14577697
+t=  57020ms  RX_FREQ   14577677
+t=  57220ms  RX_FREQ   14577657
+t=  57420ms  RX_FREQ   14577637
+t=  57620ms  RX_FREQ   14577617
+t=  57820ms  RX_FREQ   14577597
+t=  58020ms  RX_FREQ   14577577
+t=  58220ms  RX_FREQ   14577557
+t=  58420ms  RX_FREQ   14577537
+t=  58620ms  RX_FREQ   14577517
+t=  58820ms  RX_FREQ   14577497
+t=  59020ms  RX_FREQ   14577477
+t=  59220ms  RX_FREQ   14577457
+t=  59420ms  RX_FREQ   14577437
+t=  59620ms  RX_FREQ   14577417
+t=  59820ms  RX_FREQ   14577397
+t=  60020ms  RX_FREQ   14577377
+t=  60220ms  RX_FREQ   14577357
+t=  60420ms  RX_FREQ   14577337
+t=  60620ms  RX_FREQ   14577317
+t=  60820ms  RX_FREQ   14577297
+t=  61020ms  RX_FREQ   14577277
+t=  61220ms  RX_FREQ   14577257
+t=  61420ms  RX_FREQ   14577237
+t=  61620ms  RX_FREQ   14577217
+t=  61820ms  RX_FREQ   14577197
+t=  62020ms  RX_FREQ   14577177
+t=  62220ms  RX_FREQ   14577157
+t=  62420ms  RX_FREQ   14577137
+t=  62620ms  RX_FREQ   14577117
+t=  62820ms  RX_FREQ   14577097
+t=  63020ms  RX_FREQ   14577077
+t=  63220ms  RX_FREQ   14577057
+t=  63420ms  RX_FREQ   14577037
+t=  63620ms  RX_FREQ   14577017
+t=  63820ms  RX_FREQ   14576997
+t=  64020ms  RX_FREQ   14576977
+t=  64220ms  RX_FREQ   14576957
+t=  64420ms  RX_FREQ   14576937
+t=  64620ms  RX_FREQ   14576917
+t=  64820ms  RX_FREQ   14576897
+t=  65020ms  RX_FREQ   14576877
+t=  65220ms  RX_FREQ   14576857
+t=  65420ms  RX_FREQ   14576837
+t=  65620ms  RX_FREQ   14576817
+t=  65820ms  RX_FREQ   14576797
+t=  66020ms  RX_FREQ   14576777
+t=  66220ms  RX_FREQ   14576757
+t=  66420ms  RX_FREQ   14576737
+# key 5 短按
+t=  66550ms  RX_FREQ   14576724
+[ PASS ] s19 末样点前 5 ms 不提前跳到末值  (芯片 = 14576724)
+# key 5 短按
+t=  66610ms  RX_FREQ   14576723
+[ PASS ] s19 超出末点后只用末值  (芯片 = 14576723)
+# key 13 短按
+t=  66670ms  AUDIO     0
+t=  66670ms  APP       0  (1)
+# key 13 短按
+t=  66730ms  RX_FREQ   14580000
+# key 13 短按
+t=  66790ms  POWER     1  (14580000)
+t=  66790ms  APP       0
+t=  66790ms  CTCSS_OFF 0
+t=  66850ms  RX_FREQ   14580000
+t=  66850ms  FRONTEND  0
+# key 10 短按
+t=  66880ms  AUDIO     1
+t=  66880ms  APP       1  (1)
+t=  66880ms  RX_FREQ   14576723
+t=  67080ms  RX_FREQ   14576743
+t=  67280ms  RX_FREQ   14576763
+t=  67480ms  RX_FREQ   14576783
+t=  67680ms  RX_FREQ   14576803
+t=  67880ms  RX_FREQ   14576823
+t=  68080ms  RX_FREQ   14576843
+t=  68280ms  RX_FREQ   14576863
+t=  68480ms  RX_FREQ   14576883
+t=  68680ms  RX_FREQ   14576903
+t=  68880ms  RX_FREQ   14576923
+t=  69080ms  RX_FREQ   14576943
+t=  69280ms  RX_FREQ   14576963
+t=  69480ms  RX_FREQ   14576983
+t=  69680ms  RX_FREQ   14577003
+t=  69880ms  RX_FREQ   14577023
+t=  70080ms  RX_FREQ   14577043
+t=  70280ms  RX_FREQ   14577063
+t=  70480ms  RX_FREQ   14577083
+t=  70680ms  RX_FREQ   14577103
+t=  70880ms  RX_FREQ   14577123
+t=  71080ms  RX_FREQ   14577143
+t=  71280ms  RX_FREQ   14577163
+t=  71480ms  RX_FREQ   14577183
+t=  71680ms  RX_FREQ   14577203
+t=  71880ms  RX_FREQ   14577223
+t=  72080ms  RX_FREQ   14577243
+t=  72280ms  RX_FREQ   14577263
+t=  72480ms  RX_FREQ   14577283
+t=  72680ms  RX_FREQ   14577303
+t=  72880ms  RX_FREQ   14577323
+t=  73080ms  RX_FREQ   14577343
+t=  73280ms  RX_FREQ   14577363
+t=  73480ms  RX_FREQ   14577383
+t=  73680ms  RX_FREQ   14577403
+t=  73880ms  RX_FREQ   14577423
+t=  74080ms  RX_FREQ   14577443
+t=  74280ms  RX_FREQ   14577463
+t=  74480ms  RX_FREQ   14577483
+t=  74680ms  RX_FREQ   14577503
+t=  74880ms  RX_FREQ   14577523
+t=  75080ms  RX_FREQ   14577543
+t=  75280ms  RX_FREQ   14577563
+t=  75480ms  RX_FREQ   14577583
+t=  75680ms  RX_FREQ   14577603
+t=  75880ms  RX_FREQ   14577623
+t=  76080ms  RX_FREQ   14577643
+t=  76280ms  RX_FREQ   14577663
+t=  76480ms  RX_FREQ   14577683
+t=  76680ms  RX_FREQ   14577703
+t=  76880ms  RX_FREQ   14577723
+t=  77080ms  RX_FREQ   14577743
+t=  77280ms  RX_FREQ   14577763
+t=  77480ms  RX_FREQ   14577783
+t=  77680ms  RX_FREQ   14577803
+t=  77880ms  RX_FREQ   14577823
+t=  78080ms  RX_FREQ   14577843
+t=  78280ms  RX_FREQ   14577863
+t=  78480ms  RX_FREQ   14577883
+t=  78680ms  RX_FREQ   14577903
+t=  78880ms  RX_FREQ   14577923
+t=  79080ms  RX_FREQ   14577943
+t=  79280ms  RX_FREQ   14577963
+t=  79480ms  RX_FREQ   14577983
+t=  79680ms  RX_FREQ   14578003
+t=  79880ms  RX_FREQ   14578023
+t=  80080ms  RX_FREQ   14578043
+t=  80280ms  RX_FREQ   14578063
+t=  80480ms  RX_FREQ   14578083
+t=  80680ms  RX_FREQ   14578103
+t=  80880ms  RX_FREQ   14578123
+t=  81080ms  RX_FREQ   14578143
+t=  81280ms  RX_FREQ   14578163
+t=  81480ms  RX_FREQ   14578183
+t=  81680ms  RX_FREQ   14578203
+t=  81880ms  RX_FREQ   14578223
+t=  82080ms  RX_FREQ   14578243
+t=  82280ms  RX_FREQ   14578263
+t=  82480ms  RX_FREQ   14578283
+t=  82680ms  RX_FREQ   14578303
+t=  82880ms  RX_FREQ   14578323
+t=  83080ms  RX_FREQ   14578343
+t=  83280ms  RX_FREQ   14578363
+t=  83480ms  RX_FREQ   14578383
+t=  83680ms  RX_FREQ   14578403
+t=  83880ms  RX_FREQ   14578423
+t=  84080ms  RX_FREQ   14578443
+t=  84280ms  RX_FREQ   14578463
+t=  84480ms  RX_FREQ   14578483
+t=  84680ms  RX_FREQ   14578503
+t=  84880ms  RX_FREQ   14578523
+t=  85080ms  RX_FREQ   14578543
+t=  85280ms  RX_FREQ   14578563
+t=  85480ms  RX_FREQ   14578583
+t=  85680ms  RX_FREQ   14578603
+t=  85880ms  RX_FREQ   14578623
+t=  86080ms  RX_FREQ   14578643
+t=  86280ms  RX_FREQ   14578663
+t=  86480ms  RX_FREQ   14578683
+t=  86680ms  RX_FREQ   14578703
+t=  86880ms  RX_FREQ   14578723
+t=  87080ms  RX_FREQ   14578743
+t=  87280ms  RX_FREQ   14578763
+t=  87480ms  RX_FREQ   14578783
+t=  87680ms  RX_FREQ   14578803
+t=  87880ms  RX_FREQ   14578823
+t=  88080ms  RX_FREQ   14578843
+t=  88280ms  RX_FREQ   14578863
+t=  88480ms  RX_FREQ   14578883
+t=  88680ms  RX_FREQ   14578903
+t=  88880ms  RX_FREQ   14578923
+t=  89080ms  RX_FREQ   14578943
+t=  89280ms  RX_FREQ   14578963
+t=  89480ms  RX_FREQ   14578983
+t=  89680ms  RX_FREQ   14579003
+t=  89880ms  RX_FREQ   14579023
+t=  90080ms  RX_FREQ   14579043
+t=  90280ms  RX_FREQ   14579063
+t=  90480ms  RX_FREQ   14579083
+t=  90680ms  RX_FREQ   14579103
+t=  90880ms  RX_FREQ   14579123
+t=  91080ms  RX_FREQ   14579143
+t=  91280ms  RX_FREQ   14579163
+t=  91480ms  RX_FREQ   14579183
+t=  91680ms  RX_FREQ   14579203
+t=  91880ms  RX_FREQ   14579223
+t=  92080ms  RX_FREQ   14579243
+t=  92280ms  RX_FREQ   14579263
+t=  92480ms  RX_FREQ   14579283
+t=  92680ms  RX_FREQ   14579303
+t=  92880ms  RX_FREQ   14579323
+t=  93080ms  RX_FREQ   14579343
+t=  93280ms  RX_FREQ   14579363
+t=  93480ms  RX_FREQ   14579383
+t=  93680ms  RX_FREQ   14579403
+t=  93880ms  RX_FREQ   14579423
+t=  94080ms  RX_FREQ   14579443
+t=  94280ms  RX_FREQ   14579463
+t=  94480ms  RX_FREQ   14579483
+t=  94680ms  RX_FREQ   14579503
+t=  94880ms  RX_FREQ   14579523
+t=  95080ms  RX_FREQ   14579543
+t=  95280ms  RX_FREQ   14579563
+t=  95480ms  RX_FREQ   14579583
+t=  95680ms  RX_FREQ   14579603
+t=  95880ms  RX_FREQ   14579623
+t=  96080ms  RX_FREQ   14579643
+t=  96280ms  RX_FREQ   14579663
+t=  96480ms  RX_FREQ   14579683
+t=  96680ms  RX_FREQ   14579703
+t=  96880ms  RX_FREQ   14579723
+t=  97080ms  RX_FREQ   14579743
+t=  97280ms  RX_FREQ   14579763
+t=  97480ms  RX_FREQ   14579783
+t=  97680ms  RX_FREQ   14579803
+t=  97880ms  RX_FREQ   14579823
+t=  98080ms  RX_FREQ   14579843
+t=  98280ms  RX_FREQ   14579863
+t=  98480ms  RX_FREQ   14579883
+t=  98680ms  RX_FREQ   14579903
+t=  98880ms  RX_FREQ   14579923
+t=  99080ms  RX_FREQ   14579943
+t=  99280ms  RX_FREQ   14579963
+t=  99480ms  RX_FREQ   14579983
+t=  99680ms  RX_FREQ   14580003
+t=  99880ms  RX_FREQ   14580023
+t= 100080ms  RX_FREQ   14580043
+t= 100280ms  RX_FREQ   14580063
+t= 100480ms  RX_FREQ   14580083
+t= 100680ms  RX_FREQ   14580103
+t= 100880ms  RX_FREQ   14580123
+t= 101080ms  RX_FREQ   14580143
+t= 101280ms  RX_FREQ   14580163
+t= 101480ms  RX_FREQ   14580183
+t= 101680ms  RX_FREQ   14580203
+t= 101880ms  RX_FREQ   14580223
+t= 102080ms  RX_FREQ   14580243
+t= 102280ms  RX_FREQ   14580263
+t= 102480ms  RX_FREQ   14580283
+t= 102680ms  RX_FREQ   14580303
+t= 102880ms  RX_FREQ   14580323
+t= 103080ms  RX_FREQ   14580343
+t= 103280ms  RX_FREQ   14580363
+t= 103480ms  RX_FREQ   14580383
+t= 103680ms  RX_FREQ   14580403
+t= 103880ms  RX_FREQ   14580423
+t= 104080ms  RX_FREQ   14580443
+t= 104280ms  RX_FREQ   14580463
+t= 104480ms  RX_FREQ   14580483
+t= 104680ms  RX_FREQ   14580503
+t= 104880ms  RX_FREQ   14580523
+t= 105080ms  RX_FREQ   14580543
+t= 105280ms  RX_FREQ   14580563
+t= 105480ms  RX_FREQ   14580583
+t= 105680ms  RX_FREQ   14580603
+t= 105880ms  RX_FREQ   14580623
+t= 106080ms  RX_FREQ   14580643
+t= 106280ms  RX_FREQ   14580663
+t= 106480ms  RX_FREQ   14580683
+t= 106680ms  RX_FREQ   14580703
+t= 106880ms  RX_FREQ   14580723
+t= 107080ms  RX_FREQ   14580743
+t= 107280ms  RX_FREQ   14580763
+t= 107480ms  RX_FREQ   14580783
+t= 107680ms  RX_FREQ   14580803
+t= 107880ms  RX_FREQ   14580823
+t= 108080ms  RX_FREQ   14580843
+t= 108280ms  RX_FREQ   14580863
+t= 108480ms  RX_FREQ   14580883
+t= 108680ms  RX_FREQ   14580903
+t= 108880ms  RX_FREQ   14580923
+t= 109080ms  RX_FREQ   14580943
+t= 109280ms  RX_FREQ   14580963
+t= 109480ms  RX_FREQ   14580983
+t= 109680ms  RX_FREQ   14581003
+t= 109880ms  RX_FREQ   14581023
+t= 110080ms  RX_FREQ   14581043
+t= 110280ms  RX_FREQ   14581063
+t= 110480ms  RX_FREQ   14581083
+# key 5 短按
+t= 110580ms  RX_FREQ   14581093
+[ PASS ] s19 大步长跨零插值与独立期望一致  (芯片 = 14581093)
+t= 110680ms  RX_FREQ   14581103
+t= 110880ms  RX_FREQ   14581123
+t= 111080ms  RX_FREQ   14581143
+t= 111280ms  RX_FREQ   14581163
+t= 111480ms  RX_FREQ   14581183
+t= 111680ms  RX_FREQ   14581203
+t= 111880ms  RX_FREQ   14581223
+t= 112080ms  RX_FREQ   14581243
+t= 112280ms  RX_FREQ   14581263
+t= 112480ms  RX_FREQ   14581283
+t= 112680ms  RX_FREQ   14581303
+t= 112880ms  RX_FREQ   14581323
+t= 113080ms  RX_FREQ   14581343
+t= 113280ms  RX_FREQ   14581363
+t= 113480ms  RX_FREQ   14581383
+t= 113680ms  RX_FREQ   14581403
+t= 113880ms  RX_FREQ   14581423
+t= 114080ms  RX_FREQ   14581443
+t= 114280ms  RX_FREQ   14581463
+t= 114480ms  RX_FREQ   14581483
+t= 114680ms  RX_FREQ   14581503
+t= 114880ms  RX_FREQ   14581523
+t= 115080ms  RX_FREQ   14581543
+t= 115280ms  RX_FREQ   14581563
+t= 115480ms  RX_FREQ   14581583
+t= 115680ms  RX_FREQ   14581603
+t= 115880ms  RX_FREQ   14581623
+t= 116080ms  RX_FREQ   14581643
+t= 116280ms  RX_FREQ   14581663
+t= 116480ms  RX_FREQ   14581683
+t= 116680ms  RX_FREQ   14581703
+t= 116880ms  RX_FREQ   14581723
+t= 117080ms  RX_FREQ   14581743
+t= 117280ms  RX_FREQ   14581763
+t= 117480ms  RX_FREQ   14581783
+t= 117680ms  RX_FREQ   14581803
+t= 117880ms  RX_FREQ   14581823
+t= 118080ms  RX_FREQ   14581843
+t= 118280ms  RX_FREQ   14581863
+t= 118480ms  RX_FREQ   14581883
+t= 118680ms  RX_FREQ   14581903
+t= 118880ms  RX_FREQ   14581923
+t= 119080ms  RX_FREQ   14581943
+t= 119280ms  RX_FREQ   14581963
+t= 119480ms  RX_FREQ   14581983
+t= 119680ms  RX_FREQ   14582003
+t= 119880ms  RX_FREQ   14582023
+t= 120080ms  RX_FREQ   14582043
+t= 120280ms  RX_FREQ   14582063
+t= 120480ms  RX_FREQ   14582083
+t= 120680ms  RX_FREQ   14582103
+t= 120880ms  RX_FREQ   14582123
+t= 121080ms  RX_FREQ   14582143
+t= 121280ms  RX_FREQ   14582163
+t= 121480ms  RX_FREQ   14582183
+t= 121680ms  RX_FREQ   14582203
+t= 121880ms  RX_FREQ   14582223
+t= 122080ms  RX_FREQ   14582243
+t= 122280ms  RX_FREQ   14582263
+t= 122480ms  RX_FREQ   14582283
+t= 122680ms  RX_FREQ   14582303
+t= 122880ms  RX_FREQ   14582323
+t= 123080ms  RX_FREQ   14582343
+t= 123280ms  RX_FREQ   14582363
+t= 123480ms  RX_FREQ   14582383
+t= 123680ms  RX_FREQ   14582403
+t= 123880ms  RX_FREQ   14582423
+t= 124080ms  RX_FREQ   14582443
+t= 124280ms  RX_FREQ   14582463
+t= 124480ms  RX_FREQ   14582483
+t= 124680ms  RX_FREQ   14582503
+t= 124880ms  RX_FREQ   14582523
+t= 125080ms  RX_FREQ   14582543
+t= 125280ms  RX_FREQ   14582563
+t= 125480ms  RX_FREQ   14582583
+t= 125680ms  RX_FREQ   14582603
+t= 125880ms  RX_FREQ   14582623
+t= 126080ms  RX_FREQ   14582643
+t= 126280ms  RX_FREQ   14582663
+t= 126480ms  RX_FREQ   14582683
+t= 126680ms  RX_FREQ   14582703
+t= 126880ms  RX_FREQ   14582723
+t= 127080ms  RX_FREQ   14582743
+t= 127280ms  RX_FREQ   14582763
+t= 127480ms  RX_FREQ   14582783
+t= 127680ms  RX_FREQ   14582803
+t= 127880ms  RX_FREQ   14582823
+t= 128080ms  RX_FREQ   14582843
+t= 128280ms  RX_FREQ   14582863
+t= 128480ms  RX_FREQ   14582883
+t= 128680ms  RX_FREQ   14582903
+t= 128880ms  RX_FREQ   14582923
+t= 129080ms  RX_FREQ   14582943
+t= 129280ms  RX_FREQ   14582963
+t= 129480ms  RX_FREQ   14582983
+t= 129680ms  RX_FREQ   14583003
+t= 129880ms  RX_FREQ   14583023
+t= 130080ms  RX_FREQ   14583043
+t= 130280ms  RX_FREQ   14583063
+t= 130480ms  RX_FREQ   14583083
+t= 130680ms  RX_FREQ   14583103
+t= 130880ms  RX_FREQ   14583123
+t= 131080ms  RX_FREQ   14583143
+t= 131280ms  RX_FREQ   14583163
+t= 131480ms  RX_FREQ   14583183
+t= 131680ms  RX_FREQ   14583203
+t= 131880ms  RX_FREQ   14583223
+t= 132080ms  RX_FREQ   14583243
+t= 132280ms  RX_FREQ   14583263
+# key 5 短按
+t= 132410ms  RX_FREQ   14583276
+[ PASS ] s19 末样点前 5 ms 不提前跳到末值  (芯片 = 14583276)
+# key 5 短按
+t= 132470ms  RX_FREQ   14583277
+[ PASS ] s19 超出末点后只用末值  (芯片 = 14583277)
+# key 13 短按
+t= 132530ms  AUDIO     0
+t= 132530ms  APP       0  (1)
+# key 13 短按
+t= 132590ms  RX_FREQ   14580000
+# key 13 短按
+t= 132650ms  POWER     1  (14580000)
+t= 132650ms  APP       0
+t= 132650ms  CTCSS_OFF 0
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=  14240ms  RX_FREQ   14580000
+t=  14240ms  FRONTEND  0
+t=  14250ms  AUDIO     1
+t=  14250ms  APP       1  (1)
+t=  14250ms  RX_FREQ   14580225
+t=  14250ms  FRONTEND  0
+t=  14250ms  AUDIO     0
+t=  14250ms  APP       0  (1)
+t=  14250ms  AUDIO     1
+t=  14250ms  AUDIO     1
+t=  14250ms  APP       1  (1)
+[ PASS ] s20 离页跨午夜后自动追踪进行中的过境
+[ PASS ] s20 进页按 AOS + 2.25 秒插值  (芯片 = 14580225)
+t=  17000ms  RX_FREQ   14580500
+[ PASS ] s20 阻塞后首拍追到 5 秒，未重复累计  (芯片 = 14580500)
+t= 612000ms  RX_FREQ   14579680
+t= 612000ms  AUDIO     0
+t= 612000ms  APP       0  (1)
+t= 612000ms  AUDIO     1
+t= 612000ms  AUDIO     1
+t= 612000ms  APP       1  (1)
+[ PASS ] s20 恢复调度时按实际时间进入过境后监听
+[ PASS ] s20 停留不足五分钟仍在过境后监听
+t= 912000ms  AUDIO     0
+t= 912000ms  APP       0  (1)
+t= 912000ms  RX_FREQ   14580000
+[ PASS ] s20 过境后满五分钟回就绪
+# key 13 短按
+t= 912000ms  POWER     1  (14580000)
+t= 912000ms  APP       0
+t= 912000ms  CTCSS_OFF 0
+t= 912060ms  RX_FREQ   14580000
+t= 912060ms  FRONTEND  0
+# key 13 短按
+t= 912060ms  POWER     1  (14580000)
+t= 912060ms  APP       0
+t= 912060ms  CTCSS_OFF 0
+t=1532050ms  RX_FREQ   14585000
+t=1532050ms  FRONTEND  0
+[ PASS ] s20 重进先选下一趟，跳过离页时错过的过境  (芯片 = 14585000)
+[ PASS ] s20 距第二趟升起还有 10 ms 不早开跑
+t=1532060ms  AUDIO     1
+t=1532060ms  APP       1  (1)
+t=1532060ms  RX_FREQ   14584850
+t=1532060ms  FRONTEND  0
+t=1532060ms  AUDIO     0
+t=1532060ms  APP       0  (1)
+t=1532060ms  AUDIO     1
+t=1532060ms  AUDIO     1
+t=1532060ms  APP       1  (1)
+[ PASS ] s20 第二趟升起时进入追踪
+# key 13 短按
+t=1532060ms  AUDIO     0
+t=1532060ms  APP       0  (1)
+# key 13 短按
+t=1532120ms  RX_FREQ   14585000
+# key 13 短按
+t=1532180ms  POWER     1  (14580000)
+t=1532180ms  APP       0
+t=1532180ms  CTCSS_OFF 0
+t=1532180ms  RX_FREQ   14580000
+t=    480ms  RX_FREQ   14580000
+t=    480ms  FRONTEND  0
+[ PASS ] s20 系统计数器回绕不提前触发
+t=    500ms  AUDIO     1
+t=    500ms  APP       1  (1)
+t=    500ms  RX_FREQ   14580000
+t=    500ms  FRONTEND  0
+t=    500ms  AUDIO     0
+t=    500ms  APP       0  (1)
+t=    500ms  AUDIO     1
+t=    500ms  AUDIO     1
+t=    500ms  APP       1  (1)
+[ PASS ] s20 系统计数器回绕不丢时间
+# key 13 短按
+t=    500ms  AUDIO     0
+t=    500ms  APP       0  (1)
+# key 13 短按
+# key 13 短按
+t=    620ms  POWER     1  (14580000)
+t=    620ms  APP       0
+t=    620ms  CTCSS_OFF 0
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+# PTT 按下 500ms
+t=     60ms  CTCSS     744
+t=     60ms  POWER     7  (14580000)
+t=     60ms  AUDIO     0
+t=     60ms  TX_FREQ   14599000
+t=     60ms  PA        1
+t=     60ms  CTCSS     744
+t=     60ms  RADIO     1
+[ PASS ] s21 按住 PTT 时没有重开扬声器
+# PTT 抬起 → 0ms
+t=    560ms  PA        0
+t=    560ms  RADIO     0  (1)
+t=    560ms  RX_FREQ   43780000
+t=    560ms  FRONTEND  1
+t=    560ms  AUDIO     1
+t=    560ms  APP       1  (1)
+[ PASS ] s21 松开 PTT 立即恢复强制监听
+t=    560ms  CTCSS     744
+t=    560ms  POWER     7  (14580000)
+t=    560ms  AUDIO     0
+t=    560ms  TX_FREQ   14599000
+t=    560ms  PA        1
+t=    560ms  CTCSS     744
+t=    560ms  RADIO     1
+[ PASS ] s21 侧键一发射全程不重开扬声器
+t=    810ms  PA        0
+t=    810ms  RADIO     0  (1)
+t=    810ms  RX_FREQ   43780000
+t=    810ms  FRONTEND  1
+t=    810ms  AUDIO     1
+t=    810ms  APP       1  (1)
+[ PASS ] s21 松开侧键一立即恢复强制监听
+t=    810ms  AUDIO     0
+t=    810ms  RX_FREQ   14599000
+t=    810ms  PA        1
+t=    810ms  CTCSS     744
+t=    810ms  RADIO     1
+[ PASS ] s21 非多普勒按键触发的发射不被定时器开音
+t=    860ms  PA        0
+t=    860ms  RADIO     0  (1)
+t=    870ms  AUDIO     1
+t=    870ms  APP       1  (1)
+[ PASS ] s21 外部发射结束后恢复监听
+# key 7 短按
+t=    870ms  AUDIO     0
+t=    870ms  APP       0  (1)
+t=    870ms  AUDIO     0
+t=    870ms  APP       0  (1)
+# PTT 按下 200ms
+t=    930ms  CTCSS     744
+t=    930ms  POWER     7  (14580000)
+t=    930ms  AUDIO     0
+t=    930ms  TX_FREQ   14599000
+t=    930ms  PA        1
+t=    930ms  CTCSS     744
+t=    930ms  RADIO     1
+# PTT 抬起 → 50ms
+t=   1130ms  PA        0
+t=   1130ms  RADIO     0  (1)
+t=   1130ms  RX_FREQ   43780000
+t=   1130ms  FRONTEND  1
+[ PASS ] s21 正常静噪模式下松手不强制开音
+# key 13 短按
+# key 13 短按
+# key 13 短按
+t=   1300ms  POWER     1  (14580000)
+t=   1300ms  APP       0
+t=   1300ms  CTCSS_OFF 0
+t=   1300ms  RX_FREQ   14580000
+t=   1300ms  FRONTEND  0
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# PTT 按下 150ms
+t=     60ms  CTCSS     744
+t=     60ms  POWER     7  (14580000)
+t=     60ms  AUDIO     0
+t=     60ms  TX_FREQ   14598667
+t=     60ms  PA        1
+t=     60ms  CTCSS     744
+t=     60ms  RADIO     1
+[ PASS ] s22 双守候停在另一通道时仍使用已补偿的上行  (芯片 = 14598667)
+[ PASS ] s22 最终功率和亚音来自设置过的发射通道
+[ PASS ] s22 单次起发只写一次芯片频率
+# PTT 抬起 → 50ms
+t=    210ms  PA        0
+t=    210ms  RADIO     0  (1)
+t=    210ms  RX_FREQ   43781000
+t=    210ms  FRONTEND  1
+t=    210ms  AUDIO     1
+t=    210ms  APP       1  (1)
+[ PASS ] s22 松键回补偿后的下行  (芯片 = 43781000)
+[ PASS ] s22 被守候的另一通道频率和亚音保持原样
+# key 13 短按
+t=    260ms  AUDIO     0
+t=    260ms  APP       0  (1)
+# key 13 短按
+t=    320ms  RX_FREQ   43780000
+# key 13 短按
+t=    380ms  POWER     1  (14580000)
+t=    380ms  APP       0
+t=    380ms  CTCSS_OFF 0
+t=    380ms  RX_FREQ   14580000
+t=    380ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   14580000
+t=      0ms  FRONTEND  0
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   14579680
+# PTT 按下 100ms
+t=     70ms  AUDIO     1
+t=     70ms  APP       1  (1)
+[ PASS ] s22 保留电台自身的非 FM 禁发判断
+[ PASS ] s22 电台拒绝发射时不提前切到上行
+t=   4630ms  TX_FREQ   14579690
+t=   9230ms  TX_FREQ   14579700
+t=  13830ms  TX_FREQ   14579710
+[ PASS ] s22 拒发后按键未松也继续接收追频
+# PTT 抬起 → 50ms
+t=  15160ms  PA        0
+t=  15160ms  RADIO     0  (1)
+t=  15160ms  RX_FREQ   14579712
+t=  15160ms  FRONTEND  0
+t=  15160ms  AUDIO     1
+t=  15160ms  APP       1  (1)
+t=  15220ms  AUDIO     1
+t=  15220ms  APP       1  (1)
+[ PASS ] s22 侧键一被拒后不残留发射标记
+t=  15310ms  PA        0
+t=  15310ms  RADIO     0  (1)
+t=  15310ms  RX_FREQ   14579713
+t=  15310ms  FRONTEND  0
+t=  15310ms  AUDIO     1
+t=  15310ms  APP       1  (1)
+# PTT 按下 100ms
+t=  15310ms  CTCSS     744
+t=  15310ms  POWER     7  (14580000)
+t=  15310ms  AUDIO     0
+t=  15310ms  TX_FREQ   14599288
+t=  15310ms  PA        1
+t=  15310ms  CTCSS     744
+t=  15310ms  RADIO     1
+[ PASS ] s22 恢复允许发射后新按键能正常起发
+# PTT 抬起 → 50ms
+t=  15410ms  PA        0
+t=  15410ms  RADIO     0  (1)
+t=  15410ms  RX_FREQ   14579713
+t=  15410ms  FRONTEND  0
+t=  15410ms  AUDIO     1
+t=  15410ms  APP       1  (1)
+# key 13 短按
+t=  15460ms  AUDIO     0
+t=  15460ms  APP       0  (1)
+# key 13 短按
+t=  15520ms  RX_FREQ   14580000
+# key 13 短按
+t=  15580ms  POWER     1  (14580000)
+t=  15580ms  APP       0
+t=  15580ms  CTCSS_OFF 0
+
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# PTT 按下 100ms
+t=     70ms  AUDIO     1
+t=     70ms  APP       1  (1)
+[ PASS ] s23 电台拒发后保留原发射频率和亚音配置
+[ PASS ] s23 电台拒发时不预写亚音或重算功率
+# PTT 抬起 → 50ms
+t=    160ms  PA        0
+t=    160ms  RADIO     0  (1)
+t=    160ms  RX_FREQ   43781000
+t=    160ms  FRONTEND  1
+t=    160ms  AUDIO     1
+t=    160ms  APP       1  (1)
+# PTT 按下 100ms
+t=    210ms  CTCSS     744
+t=    210ms  POWER     7  (14580000)
+t=    210ms  AUDIO     0
+t=    210ms  TX_FREQ   14598667
+t=    210ms  PA        1
+t=    210ms  CTCSS     744
+t=    210ms  RADIO     1
+# PTT 抬起 → 0ms
+t=    310ms  PA        0
+t=    310ms  RX_FREQ   14580000
+t=    310ms  RADIO     0  (1)
+[ PASS ] s23 尾音延时内不抢写接收频率或开扬声器
+t=    520ms  RX_FREQ   43781000
+t=    520ms  FRONTEND  1
+t=    520ms  AUDIO     1
+t=    520ms  APP       1  (1)
+[ PASS ] s23 延时结束首拍恢复补偿下行和监听且只写一次
+t=    520ms  CTCSS     744
+t=    520ms  POWER     7  (14580000)
+t=    520ms  AUDIO     0
+t=    520ms  TX_FREQ   14598667
+t=    520ms  PA        1
+t=    520ms  CTCSS     744
+t=    520ms  RADIO     1
+t=    620ms  PA        0
+t=    620ms  RX_FREQ   14580000
+t=    620ms  RADIO     0  (1)
+[ PASS ] s23 尾音延时内不抢写接收频率或开扬声器
+t=    830ms  RX_FREQ   43781000
+t=    830ms  FRONTEND  1
+t=    830ms  AUDIO     1
+t=    830ms  APP       1  (1)
+[ PASS ] s23 延时结束首拍恢复补偿下行和监听且只写一次
+# key 13 短按
+t=    830ms  AUDIO     0
+t=    830ms  APP       0  (1)
+# key 13 短按
+t=    890ms  RX_FREQ   43780000
+# key 13 短按
+t=    950ms  POWER     1  (14580000)
+t=    950ms  APP       0
+t=    950ms  CTCSS_OFF 0
+t=    950ms  RX_FREQ   14580000
+t=    950ms  FRONTEND  0
+
+RESULT: OK  (fail=0 skip=1)

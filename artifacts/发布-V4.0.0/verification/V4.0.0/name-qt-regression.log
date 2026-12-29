@@ -1,0 +1,18 @@
+test_chinese_alias_and_keyboard_selection (__main__.SatellitePicker.test_chinese_alias_and_keyboard_selection) ... ok
+test_clear_last_checked_pass_while_filtered (__main__.SatellitePicker.test_clear_last_checked_pass_while_filtered) ... ok
+test_click_reused_first_row (__main__.SatellitePicker.test_click_reused_first_row) ... ok
+test_keyboard (__main__.SatellitePicker.test_keyboard) ... ok
+test_keyboard_toggle_and_queue_remain_visible (__main__.SatellitePicker.test_keyboard_toggle_and_queue_remain_visible) ... ok
+test_no_double_fetch_during_startup (__main__.SatellitePicker.test_no_double_fetch_during_startup) ... ok
+test_old_calculation_cannot_replace_another_satellite (__main__.SatellitePicker.test_old_calculation_cannot_replace_another_satellite) ... ok
+test_rapid_selections_compute_only_the_last (__main__.SatellitePicker.test_rapid_selections_compute_only_the_last) ... ok
+test_search_does_not_calculate_in_ui_thread (__main__.SatellitePicker.test_search_does_not_calculate_in_ui_thread) ... ok
+test_selection_follows_identity_only (__main__.SatellitePicker.test_selection_follows_identity_only) ... ok
+test_tle_refresh_preserves_channel_and_custom_input (__main__.SatellitePicker.test_tle_refresh_preserves_channel_and_custom_input) ... ok
+test_unset_frequency_explains_empty_passes (__main__.SatellitePicker.test_unset_frequency_explains_empty_passes) ... ok
+test_write_preview_displays_nominal_mhz (__main__.SatellitePicker.test_write_preview_displays_nominal_mhz) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 1.352s
+
+OK

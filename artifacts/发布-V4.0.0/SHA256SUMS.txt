@@ -1,0 +1,4 @@
+cba4381a22c7cf16a31bbf10ece6a10fad47c1d955521483e5e5d04808a1651e  SimpleDoppler-4.0.0-firmware-full.bin
+01bb7abe47c17689e347ee02a207aab50ce08282ae66011cc20e6e5d1ff805ad  SimpleDoppler-4.0.0-firmware-image.bin
+4ea42376ef04f4fb8f480da3fca0556e0f0cc7ece64f189cbd34d8f9fe3cdd70  SimpleDoppler-4.0.0-firmware-assets.bin
+09407c16304cc24cf961991e2d01465204240b053567ba0e74ba8d29544a25ee  SimpleDoppler.exe

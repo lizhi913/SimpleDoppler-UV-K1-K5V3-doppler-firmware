@@ -1,9 +1,15 @@
+# PC 工具单文件打包
+
+当前版本是 **4.0.0**，Windows 产物与校验和见 [发布清单](../../artifacts/发布-V4.0.0/MANIFEST.md)。
+交付文件 `SimpleDoppler.exe` 为 63,120,947 B。本轮打包、Qt 交互回归与隔离配置启动检查见 [验证记录](../../docs/验证记录-V4.0.0.md)。
+常规打包仍使用本目录的 SimpleDoppler.spec；下文旧版的大小与截图判据是历史记录，不是当前产物。
+
 # 发布 · 打一个单文件 exe
 
 > **给谁看**：要把「简单多普勒」发给别人的维护者。
 > **解决什么**：用哪条命令打、打完的产物在哪、多大、怎么核对出来的是新包，以及为什么打出来的程序在别人机器上能跑。
 > **怎么用**：照第 0 节敲一条命令；第 1 节核对字节数和哈希；发给别人前走一遍第 5 节的验收。
-> **证据口径**：`pctool/app/F4HWN-Doppler-Tool.spec:行号`、`pctool/app/doppler_tool.py:行号`、以及本机 2026-11-28 的产物字节数。
+> **证据口径**：`pctool/app/SimpleDoppler.spec:行号`、`pctool/app/doppler_tool.py:行号`、以及本机 2026-11-28 的产物字节数。
 
 术语：**spec**＝PyInstaller 的打包配方文件（写死入口脚本、要带的资源、隐藏导入）；**单文件模式**＝最终只产出一个 exe，运行时把自己解到临时目录再跑；
 **隐藏导入（hiddenimports）**＝代码里动态 import、静态分析扫不到、必须手工点名的模块。
@@ -12,7 +18,7 @@
 
 ```
 cd pctool/app
-python -m PyInstaller --clean --noconfirm --distpath OUT/dist --workpath OUT/build F4HWN-Doppler-Tool.spec
+python -m PyInstaller --clean --noconfirm --distpath OUT/dist --workpath OUT/build SimpleDoppler.spec
 ```
 
 产物：`pctool/app/OUT/dist/F4HWN-Doppler-Tool.exe`。
@@ -40,7 +46,7 @@ powershell -c "(Get-FileHash .\OUT\dist\F4HWN-Doppler-Tool.exe -Algorithm SHA256
 
 ## 2 spec 里到底写了什么
 
-`pctool/app/F4HWN-Doppler-Tool.spec` 全文 50 行，关键就这几处：
+`pctool/app/SimpleDoppler.spec` 全文 50 行，关键就这几处：
 
 | 行 | 内容 | 作用 |
 |---|---|---|

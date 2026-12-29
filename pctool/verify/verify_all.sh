@@ -105,7 +105,12 @@ tally "${PIPESTATUS[0]}"
 # 无频点星偷偷拿 145.800 占位值算过境/落表，三种都在真机上被操作员撞到过。
 step "12/14 搜索与手动频点（模糊匹配 / 名字不砍短 / 手动频点能落表）"
 python "$HERE/verify_search.py" | tail -14
-tally "${PIPESTATUS[0]}"
+rc=${PIPESTATUS[0]}
+# Exercise real Qt selection, keyboard, cached startup and prediction offline.
+python "$HERE/verify_sat_picker.py" 2>&1 | tail -18
+rc2=${PIPESTATUS[0]}
+if [ "$rc2" != 0 ]; then rc=1; fi
+tally "$rc"
 
 # 待写队列：入队时抄的是频率快照。操作员之后改「下行 MHz」/换转发器/换星，
 # write_radio 又优先用队列 —— 六条过境全写成同一张旧表（ISS 437.800 反复重写不变）。

@@ -22,6 +22,12 @@
 #   19 长按 M 武装失败时不再双响                                s11
 #   20 ext_ctrl 时也允许武装                                    s11
 #   21 音环里删掉"关"那一站                                    s12
+#   22 失效表项检查                                             s13
+#   23 功率三档循环改回旧算法                                   s3
+#   24 退页不恢复接收频率                                       s3
+#   25 跨日差丢失                                               s11
+#   26 电台准入前提前改写发射配置                               s23
+#   27 松键后不等待尾音结束                                     s23
 #
 #   5 / 7 / 14 / 18 已随 6.3 重写弃用（详见下方 case 里的理由），不参与红/绿判定。
 #   4 另行说明：锚点还在，但现表几何让这条钳位不可达（见 case 4）。
@@ -36,7 +42,7 @@ ROOT="$(cd "$SIM/../.." && pwd)"
 APP="$SIM/../../App"
 NEG="$SIM/out/neg"
 
-CTRL="${1:?用法: negctl.sh <1..22> [场景]}"
+CTRL="${1:?用法: negctl.sh <1..27> [场景]}"
 SCEN="${2:-}"
 
 mkdir -p "$NEG"
@@ -107,18 +113,17 @@ if [ "$CTRL" = "11" ]; then
 import io, sys
 path = sys.argv[1]
 s = io.open(path, encoding='utf-8').read()
-# 当前 79 条 9 页版（doppler_layout.h）：把 "$*s" 拖到 x=7 y=41（正压在 "$H km/s" 上）
-old = '{ 1, 0, 0, 114, 35, "$*s" },'
+# Deliberately overlap the RUN step with the velocity and remove both TX labels.
+old = '{ 1, 0, 2, 126, 39, "$*s" },'
 assert s.count(old) == 1, s.count(old)
-s = s.replace(old, '{ 1, 0, 0, 7, 41, "$*s" },')
-# 再把预听页/尾音页的 TX $Y 整条删掉（E4：手机接管时不该出现 TX 行）。
-for pg in (7, 8):
-    old = '{ %d, 0, 0, 5, 22, "TX $Y" },\n' % pg
+s = s.replace(old, '{ 1, 0, 0, 7, 39, "$*s" },')
+for pg, y in ((7, 16), (8, 18)):
+    old = '{ %d, 0, 0, 2, %d, "TX $Y" },\n' % (pg, y)
     assert s.count(old) == 1, (pg, s.count(old))
     s = s.replace(old, '')
 io.open(path, 'w', encoding='utf-8', newline='').write(s)
 PY
-    echo "== 破坏方式：把 \"ST \$*s\" 拖到 x=8 y=38（压在 \"VEL \$H\" 上），删掉 page 7/8 的 TX \$Y（E3/E4）"
+    echo "== 破坏方式：把 \$*s 移到 7,39 压在 \$H 上，删掉 page 7/8 的 TX \$Y（E3/E4）"
     echo "== 与原件差异："
     diff -u "$APP/app/doppler_layout.h" "$NEG/doppler_layout.h" | sed -n '1,40p' || true
     echo
@@ -160,8 +165,8 @@ if ctrl == '1':
 
 elif ctrl == '2':
     # 回就绪页必须把芯片拉回表项标称频点（doppler.c:683-689）
-    sub("                    dph_set_squelch(false);\n                    dph_tune_safe(cur_entry.freq10);\n",
-        "                    dph_set_squelch(false);\n                    /* [NEG-CTRL-2] 回就绪页不再回标称频点 */\n", 1)
+    sub("    if (select_next)\n        dph_select_next_pass();\n    if (hdr_valid)\n        dph_tune_safe(cur_entry.freq10);\n",
+        "    if (select_next)\n        dph_select_next_pass();\n    /* [NEG-CTRL-2] 回就绪页不再回标称频点 */\n", 1)
     what = '删掉「RUN/PRE/POST → READY」分支里的 dph_tune_safe(cur_entry.freq10)'
 
 elif ctrl == '3':
@@ -180,10 +185,10 @@ elif ctrl == '4':
     what = '删掉 dph_cur_off_hz()/dph_rx_freq_at() 的「越过末样点钉在 LOS」钳位（尾段回放）'
 
 elif ctrl == '6':
-    # 松手必须把 PTT 交还（doppler.c:585-613 两支各一次）
-    sub("                GENERIC_Key_PTT(false);\n                gMonitor = false;\n",
-        "                /* [NEG-CTRL-6] 松手不再交还 PTT */\n                gMonitor = false;\n", 2)
-    what = '删掉 dph_handle_tx() 松手分支的两处 GENERIC_Key_PTT(false)（载波交不还）'
+    # PTT 与侧键一现在共用一条释放路径。
+    sub("            GENERIC_Key_PTT(false);\n            gMonitor = false;\n",
+        "            /* [NEG-CTRL-6] 松手不再交还 PTT */\n            gMonitor = false;\n", 1)
+    what = '删掉 dph_handle_tx() 松手分支的 GENERIC_Key_PTT(false)（载波交不还）'
 
 elif ctrl == '8':
     # 纯接收星（up10 == 0）上 $Z 也必须画出来（doppler.c:1268）
@@ -222,8 +227,8 @@ elif ctrl == '16':
 
 elif ctrl == '17':
     # 亚音必须早于 PA 写进芯片（doppler.c:571-574）
-    sub("        if (active_tone10 > 0)\n            BK4819_SetCTCSSFrequency(active_tone10);\n",
-        "        if (0)   /* [NEG-CTRL-17] 亚音不再预写进芯片 */\n            BK4819_SetCTCSSFrequency(active_tone10);\n", 1)
+    sub("        BK4819_SetCTCSSFrequency(active_tone10);\n",
+        "        /* [NEG-CTRL-17] 亚音不再预写进芯片 */\n", 1)
     what = '删掉 PTT 按下时的 BK4819_SetCTCSSFrequency（亚音又晚于 PA 落地）'
 
 elif ctrl == '19':
@@ -277,6 +282,15 @@ elif ctrl == '25':
         "return (aos_s - (int32_t)clk_sec); /* [NEG-CTRL-25] 丢弃日期差 */", 1)
     what = '删掉 dph_aos_left_sec() 的跨日偏移（次日过境在当天同钟点误触发自动开跑）'
 
+elif ctrl == '26':
+    sub("        GENERIC_Key_PTT(true);\n",
+        "        DOPPLER_ApplyTx(DOPPLER_TxFrequency());\n        GENERIC_Key_PTT(true);\n", 1)
+    what = '拒发判断之前就改频率、亚音和功率'
+
+elif ctrl == '27':
+    sub("    dph.rx_pending = dph_tx_busy();", "    dph.rx_pending = false;", 1)
+    what = '松键后不等电台结束尾音就抢写下行'
+
 else:
     raise SystemExit('未知对照编号：' + ctrl)
 
@@ -316,6 +330,7 @@ case "$CTRL" in
     23) RUN=("s3") ;;
     24) RUN=("s3") ;;
     25) RUN=("s11") ;;
+    26|27) RUN=("s23") ;;
 esac
 # 注意：别写成 `[ -n "$SCEN" ] && RUN=("$SCEN")` —— MSYS bash 在 set -e 下
 # 会在这里直接退出（trace 到这一行就没了，后面 build.sh 一次都没跑）。

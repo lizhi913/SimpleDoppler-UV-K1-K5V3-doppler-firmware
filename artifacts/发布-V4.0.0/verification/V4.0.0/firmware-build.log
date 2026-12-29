@@ -1,0 +1,105 @@
+Build type: Release
+EXE_NAME = f4hwn.fusion
+Development build = FALSE
+-- Found Python3: C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1221-1159-0_26.1221.1159.0_x64__3k8sg7r9htsxt/dependencies/python/python.exe (found version "3.12.16") found components: Interpreter
+-- Configuring done (0.2s)
+-- Generating done (0.1s)
+-- Build files have been written to: C:/Users/13766/Documents/deepseek-harness/doppler/firmware/build/Fusion
+[1/89] Validating minimal printf formats
+Minimal printf formats: OK
+[2/89] Building C object CMakeFiles/f4hwn.fusion.dir/Core/Src/main.c.obj
+[3/89] Building C object CMakeFiles/f4hwn.fusion.dir/Core/Src/py32f071_it.c.obj
+[4/89] Building C object CMakeFiles/f4hwn.fusion.dir/Core/Src/system_py32f071.c.obj
+[5/89] Building ASM object CMakeFiles/f4hwn.fusion.dir/Core/startup_py32f071xx.s.obj
+[6/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_rcc.c.obj
+[7/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_pwr.c.obj
+[8/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_dma.c.obj
+[9/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_gpio.c.obj
+[10/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_utils.c.obj
+[11/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_adc.c.obj
+[12/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_comp.c.obj
+[13/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_crc.c.obj
+[14/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_dac.c.obj
+[15/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_exti.c.obj
+[16/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_i2c.c.obj
+[17/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_rtc.c.obj
+[18/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_spi.c.obj
+[19/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_tim.c.obj
+[20/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_lptim.c.obj
+[21/89] Building C object CMakeFiles/f4hwn.fusion.dir/Drivers/PY32F071_HAL_Driver/Src/py32f071_ll_usart.c.obj
+[22/89] Building ASM object CMakeFiles/f4hwn.fusion.dir/App/compact_div.S.obj
+[23/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/backlight.c.obj
+[24/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/bk4829.c.obj
+[25/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/py25q16.c.obj
+[26/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/gpio.c.obj
+[27/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/i2c.c.obj
+[28/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/keyboard.c.obj
+[29/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/st7565.c.obj
+[30/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/system.c.obj
+[31/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/systick.c.obj
+[32/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/action.c.obj
+[33/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/app.c.obj
+[34/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/chFrScanner.c.obj
+[35/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/common.c.obj
+[36/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/doppler.c.obj
+[37/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/dtmf.c.obj
+[38/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/generic.c.obj
+[39/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/main.c.obj
+[40/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/menu.c.obj
+[41/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/scanner.c.obj
+[42/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/audio.c.obj
+[43/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/bitmaps.c.obj
+[44/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/board.c.obj
+[45/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/dcs.c.obj
+[46/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/font.c.obj
+[47/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/frequencies.c.obj
+[48/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/functions.c.obj
+[49/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/helper/battery.c.obj
+[50/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/helper/boot.c.obj
+[51/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/misc.c.obj
+[52/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/radio.c.obj
+[53/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/scheduler.c.obj
+[54/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/settings.c.obj
+[55/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/battery.c.obj
+[56/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/helper.c.obj
+[57/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/inputbox.c.obj
+[58/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/main.c.obj
+[59/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/menu.c.obj
+[60/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/scanner.c.obj
+[61/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/status.c.obj
+[62/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/ui.c.obj
+[63/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/welcome.c.obj
+[64/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/version.c.obj
+[65/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/main.c.obj
+[66/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/external/printf/printf.c.obj
+[67/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/crc.c.obj
+[68/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/eeprom_compat.c.obj
+[69/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/uart.c.obj
+[70/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/vcp.c.obj
+[71/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/usb/usbd_cdc_if.c.obj
+[72/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/uart.c.obj
+[73/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/bk1080.c.obj
+[74/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/fm.c.obj
+[75/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/flashlight.c.obj
+[76/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/apps/app_menu.c.obj
+[77/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/stack_usage.c.obj
+[78/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/k5viewer.c.obj
+[79/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/spectrum.c.obj
+[80/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/fw_assets.c.obj
+[81/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/apps/app_overlay.c.obj
+[82/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/font_alt.c.obj
+[83/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/ui/multiboot.c.obj
+[84/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/rxtx_log.c.obj
+[85/89] Building C object CMakeFiles/f4hwn.fusion.dir/Middlewares/CherryUSB/core/usbd_core.c.obj
+[86/89] Building C object CMakeFiles/f4hwn.fusion.dir/Middlewares/CherryUSB/class/cdc/usbd_cdc.c.obj
+[87/89] Building C object CMakeFiles/f4hwn.fusion.dir/Middlewares/CherryUSB/port/usb_dc_py32.c.obj
+[88/89] Building C object CMakeFiles/f4hwn.fusion.dir/App/driver/mb_flash.c.obj
+[89/89] Linking C executable f4hwn.fusion.elf; Checking multiboot RAM stub isolation; Generating .bin file (firmware image + asset pack); Generating .hex file
+lto-wrapper.exe: warning: using serial compilation of 4 LTRANS jobs
+lto-wrapper.exe: note: see the '-flto' option documentation for more information
+Memory region         Used Size  Region Size  %age Used
+             RAM:       13632 B        16 KB     83.20%
+           FLASH:      118788 B       118 KB     98.31%
+       FW_ASSETS:        9158 B      16352 B     56.01%
+-- Multiboot RAM stub isolation OK: 888 bytes, 83 checked branches
+Firmware image 119676 B, asset pack 9190 B (7194 B free in the zone)

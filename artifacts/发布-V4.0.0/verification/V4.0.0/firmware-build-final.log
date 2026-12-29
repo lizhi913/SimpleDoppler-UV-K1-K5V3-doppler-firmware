@@ -1,0 +1,12 @@
+[1/3] Validating minimal printf formats
+Minimal printf formats: OK
+[2/3] Building C object CMakeFiles/f4hwn.fusion.dir/App/app/doppler.c.obj
+[3/3] Linking C executable f4hwn.fusion.elf; Checking multiboot RAM stub isolation; Generating .bin file (firmware image + asset pack); Generating .hex file
+lto-wrapper.exe: warning: using serial compilation of 4 LTRANS jobs
+lto-wrapper.exe: note: see the '-flto' option documentation for more information
+Memory region         Used Size  Region Size  %age Used
+             RAM:       13632 B        16 KB     83.20%
+           FLASH:      118792 B       118 KB     98.31%
+       FW_ASSETS:        9158 B      16352 B     56.01%
+-- Multiboot RAM stub isolation OK: 888 bytes, 83 checked branches
+Firmware image 119680 B, asset pack 9190 B (7194 B free in the zone)

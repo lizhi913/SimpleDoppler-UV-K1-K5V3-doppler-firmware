@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 import math
-from PySide6.QtCore import Qt, QPointF, QRectF, QTimer
+from PySide6.QtCore import Qt, QPointF, QRect, QRectF, QSize, QTimer
 from PySide6.QtGui import (
-    QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QBrush,
+    QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QBrush, QPixmap,
 )
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QComboBox, QLabel, QSizePolicy, QStyle, QStyledItemDelegate, QWidget
 
 
 DARK_QSS = """
@@ -16,18 +16,18 @@ DARK_QSS = """
     font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
     font-size: 13px;
 }
-QMainWindow, QWidget#rootWidget {
-    background-color: #0D1117;
+QMainWindow, QWidget#rootWidget, QWidget#workspace {
+    background-color: #0A101A;
     color: #E6EDF3;
 }
 QFrame#sidebar, QFrame#card, QFrame#toolbar, QFrame#bottomBar {
-    background-color: #161B22;
-    border: 1px solid #262E3B;
-    border-radius: 10px;
+    background-color: #121E2C;
+    border: 1px solid #263647;
+    border-radius: 9px;
 }
 QFrame#subCard {
-    background-color: #12171F;
-    border: 1px solid #222A36;
+    background-color: #0E1926;
+    border: 1px solid #25384A;
     border-radius: 8px;
 }
 QLabel {
@@ -35,7 +35,20 @@ QLabel {
     background: transparent;
 }
 QLabel#dimLabel {
-    color: #8B949E;
+    color: #A1B2C6;
+    font-size: 12px;
+}
+QLabel#shortcutHint {
+    color: #8FA7BD;
+    font-size: 11px;
+}
+QLabel#sectionTitle {
+    color: #ECF4FF;
+    font-size: 14px;
+    font-weight: 700;
+}
+QLabel#versionLabel {
+    color: #8DA6C1;
     font-size: 12px;
 }
 QLabel#titleLabel {
@@ -49,9 +62,9 @@ QLabel#satNameLabel {
     font-weight: 700;
 }
 QLabel#freqBigLabel {
-    color: #38BDF8;
+    color: #58DFCC;
     font-family: "Cascadia Mono", "Consolas", monospace;
-    font-size: 26px;
+    font-size: 25px;
     font-weight: 700;
 }
 QLabel#monoLabel {
@@ -69,9 +82,9 @@ QLabel#badgeOk {
     font-weight: 600;
 }
 QLabel#badgeErr {
-    background-color: #30171B;
-    color: #F87171;
-    border: 1px solid #6E262E;
+    background-color: #202C3B;
+    color: #BDCDDC;
+    border: 1px solid #36465A;
     border-radius: 6px;
     padding: 3px 8px;
     font-size: 12px;
@@ -96,16 +109,34 @@ QLabel#badgeWarn {
     font-weight: 600;
 }
 QLineEdit, QComboBox {
-    background-color: #0D1117;
+    background-color: #0B1521;
     color: #F0F6FC;
-    border: 1px solid #30363D;
+    border: 1px solid #304358;
     border-radius: 6px;
     padding: 5px 8px;
     min-height: 20px;
-    selection-background-color: #2563EB;
+    selection-background-color: #206883;
 }
 QLineEdit:focus, QComboBox:focus {
-    border: 1px solid #38BDF8;
+    border: 1px solid #4BD4C4;
+}
+QLineEdit#satSearch {
+    min-height: 24px;
+    padding-left: 10px;
+}
+QListView#satList {
+    background: #0E1926;
+    border: 1px solid #25384A;
+    border-radius: 6px;
+    padding: 2px;
+    outline: none;
+}
+QListView#satList:focus {
+    border-color: #3A6C7C;
+}
+QComboBox::down-arrow {
+    width: 0px;
+    height: 0px;
 }
 QLineEdit[bad="true"] {
     background-color: #421A20;
@@ -116,23 +147,23 @@ QComboBox::drop-down {
     width: 22px;
 }
 QComboBox QAbstractItemView {
-    background-color: #161B22;
+    background-color: #121E2C;
     color: #F0F6FC;
-    border: 1px solid #30363D;
+    border: 1px solid #304358;
     selection-background-color: #1F3A5F;
     outline: none;
 }
 QPushButton {
-    background-color: #21262D;
+    background-color: #1D2C3D;
     color: #E6EDF3;
-    border: 1px solid #30363D;
+    border: 1px solid #35495E;
     border-radius: 6px;
-    padding: 5px 12px;
+    padding: 5px 10px;
     font-weight: 500;
 }
 QPushButton:hover {
-    background-color: #2D3540;
-    border-color: #485465;
+    background-color: #293D52;
+    border-color: #56718A;
 }
 QPushButton:pressed {
     background-color: #1B212A;
@@ -161,22 +192,30 @@ QPushButton#primaryBtn:disabled {
     border-color: #233759;
 }
 QPushButton#accentBtn {
-    background-color: #0D9488;
-    color: #FFFFFF;
-    border: 1px solid #14B8A6;
-    font-weight: 600;
+    background-color: #54DBCA;
+    color: #082324;
+    border: 1px solid #65E7D8;
+    font-weight: 700;
 }
 QPushButton#accentBtn:hover {
-    background-color: #14B8A6;
+    background-color: #82EDDE;
 }
 QPushButton[active="true"] {
-    background-color: #1D4ED8;
-    color: #FFFFFF;
-    border: 1px solid #3B82F6;
+    background-color: #163F46;
+    color: #79E8D9;
+    border: 1px solid #287B79;
     font-weight: 600;
 }
+QPushButton[active="true"]:hover {
+    background-color: #20535A;
+}
+QPushButton[favourite="true"] {
+    color: #FFD887;
+    background-color: #342C20;
+    border-color: #705633;
+}
 QPushButton#chipBtn {
-    padding: 3px 9px;
+    padding: 4px 8px;
     font-size: 12px;
     border-radius: 5px;
 }
@@ -184,41 +223,33 @@ QCheckBox {
     color: #C9D1D9;
     spacing: 6px;
 }
-QCheckBox::indicator {
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    border: 1px solid #475569;
-    background-color: #0D1117;
-}
-QCheckBox::indicator:checked {
-    background-color: #2563EB;
-    border-color: #3B82F6;
-}
-QTableWidget, QListWidget {
-    background-color: #0D1117;
+QTableWidget {
+    background-color: #0E1926;
     color: #E6EDF3;
     border: 1px solid #262E3B;
     border-radius: 8px;
     gridline-color: #1D2430;
     outline: none;
-    alternate-background-color: #11161E;
+    alternate-background-color: #112030;
 }
-QTableWidget::item, QListWidget::item {
-    padding: 4px 6px;
+QTableWidget::item {
+    padding: 3px 5px;
     border: none;
 }
-QTableWidget::item:selected, QListWidget::item:selected {
-    background-color: #1B365D;
+QTableWidget::item:hover {
+    background-color: #1E3448;
+}
+QTableWidget::item:selected {
+    background-color: #1A4051;
     color: #FFFFFF;
 }
 QHeaderView::section {
-    background-color: #161B22;
-    color: #94A3B8;
+    background-color: #1A2A3C;
+    color: #ADBED1;
     border: none;
     border-bottom: 1px solid #262E3B;
     border-right: 1px solid #1F2733;
-    padding: 6px 8px;
+    padding: 5px 3px;
     font-size: 12px;
     font-weight: 600;
 }
@@ -238,18 +269,18 @@ QProgressBar::chunk {
     border-radius: 4px;
 }
 QSplitter::handle {
-    background-color: #0D1117;
+    background-color: #0A101A;
     width: 6px;
     height: 6px;
 }
 QScrollBar:vertical {
-    background: #0D1117;
+    background: transparent;
     width: 10px;
     margin: 2px;
     border-radius: 5px;
 }
 QScrollBar::handle:vertical {
-    background: #30363D;
+    background: #38516A;
     min-height: 28px;
     border-radius: 5px;
 }
@@ -276,12 +307,141 @@ QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
 """
 
 
+def satellite_icon(size, ratio):
+    """Scalable satellite symbol for the toolbar and missing artwork."""
+    pix = QPixmap(round(size * ratio), round(size * ratio))
+    pix.setDevicePixelRatio(ratio)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.scale(size / 32, size / 32)
+    painter.translate(16, 16)
+    painter.rotate(-33)
+    painter.setPen(QPen(QColor("#78E8DC"), 1.4, Qt.SolidLine, Qt.RoundCap))
+    painter.drawLine(QPointF(-9, 0), QPointF(9, 0))
+    painter.setBrush(QColor("#1C606C"))
+    for x in (-14, 7):
+        painter.drawRoundedRect(QRectF(x, -4, 7, 8), 1, 1)
+        painter.drawLine(QPointF(x + 3.5, -3), QPointF(x + 3.5, 3))
+    painter.setBrush(QColor("#78E8DC"))
+    painter.drawRoundedRect(QRectF(-3, -5, 6, 10), 1, 1)
+    painter.setBrush(Qt.NoBrush)
+    painter.drawArc(QRectF(-6, 1, 12, 14), 225 * 16, 90 * 16)
+    painter.drawArc(QRectF(-9, -2, 18, 21), 225 * 16, 90 * 16)
+    painter.end()
+    return pix
+
+
+class ChoiceBox(QComboBox):
+    """Keep the arrow visible with the dark Windows and Fusion styles."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor("#A2BCCF"), 1.6, Qt.SolidLine, Qt.RoundCap))
+        x, y = self.width() - 13, self.height() / 2
+        painter.drawLine(QPointF(x - 3, y - 1.5), QPointF(x, y + 1.5))
+        painter.drawLine(QPointF(x, y + 1.5), QPointF(x + 3, y - 1.5))
+
+
+class ElidedLabel(QLabel):
+    """A single-line status or name that cannot push controls out of view."""
+
+    def __init__(self, text=""):
+        super().__init__(text)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+        self.setTextFormat(Qt.PlainText)
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, event):
+        if self.fontMetrics().horizontalAdvance(self.text()) <= self.contentsRect().width():
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setPen(self.palette().windowText().color())
+        text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, self.contentsRect().width())
+        painter.drawText(self.contentsRect(), self.alignment(), text)
+
+    def setText(self, text):
+        self.setToolTip(text)
+        super().setText(text)
+
+
+class SatelliteDelegate(QStyledItemDelegate):
+    """Paint one full-width hit target, with the catalogue number always visible."""
+
+    def sizeHint(self, option, index):
+        return QSize(180, 48)
+
+    def paint(self, painter, option, index):
+        name, number, when, elevation = index.data(Qt.UserRole)
+        selected = bool(option.state & QStyle.State_Selected)
+        hovered = bool(option.state & QStyle.State_MouseOver)
+        painter.save()
+        r = option.rect.adjusted(0, 1, 0, -1)
+        painter.setClipRect(r)
+        if selected or hovered:
+            painter.fillRect(r, QColor("#173E4E" if selected else "#1C2A3B"))
+        if selected:
+            painter.fillRect(QRect(r.x(), r.y(), 3, r.height()), QColor("#50E1CB"))
+
+        area = r.adjusted(10, 0, -10, 0)
+        top = QRect(area.x(), area.y() + 3, area.width(), 21)
+        bottom = QRect(area.x(), area.y() + 23, area.width(), 18)
+        left, right = Qt.AlignVCenter | Qt.AlignLeft, Qt.AlignVCenter | Qt.AlignRight
+        font = option.font
+        font.setPixelSize(13)
+        font.setWeight(QFont.DemiBold)
+        painter.setFont(font)
+        if name.startswith("★"):
+            painter.setPen(QColor("#F9C66B"))
+            painter.drawText(top, left, "★")
+            top.adjust(17, 0, 0, 0)
+            name = name[1:]
+        painter.setPen(QColor("#F1F8FA" if selected else "#DEE6F0"))
+        painter.drawText(top, left, painter.fontMetrics().elidedText(name, Qt.ElideRight, top.width() - 54))
+        painter.setPen(QColor("#D5E7F4" if elevation is not None else "#8599AC"))
+        painter.drawText(top, right, when)
+        font.setPixelSize(11)
+        font.setWeight(QFont.Normal)
+        painter.setFont(font)
+        painter.setPen(QColor("#A6CAD7" if selected else "#91A4BA"))
+        painter.drawText(bottom, left, f"NORAD  {number}")
+        if elevation is not None:
+            color = "#F9C66B" if elevation >= 60 else "#54D6C7" if elevation >= 10 else "#98A6B6"
+            painter.setPen(QColor(color))
+            painter.drawText(bottom, right, f"{elevation:.0f}°")
+        painter.restore()
+
+
+class PassCheckDelegate(QStyledItemDelegate):
+    """Keep the whole first column clickable, with a centered checkbox."""
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.translate(option.rect.center())
+        checked = index.data(Qt.UserRole)
+        painter.setPen(QPen(QColor("#59DECB" if checked else "#8297AE"), 1.2))
+        painter.setBrush(QColor("#59DECB" if checked else "#0D1826"))
+        painter.drawRoundedRect(QRectF(-6, -6, 13, 13), 3, 3)
+        if checked:
+            painter.setPen(QPen(QColor("#073432"), 1.7, Qt.SolidLine, Qt.RoundCap))
+            painter.drawLine(QPointF(-3, 0), QPointF(-0.5, 3))
+            painter.drawLine(QPointF(-0.5, 3), QPointF(4, -3))
+        painter.restore()
+
+
 class PolarSkyWidget(QWidget):
     """Polar sky-track instrument plot (azimuth 0..360, elevation 0..90)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumSize(176, 176)
+        self.setMinimumSize(126, 118)
         self._points: list[tuple[float, float]] = []  # (az_deg, el_deg)
         self._max_el = 0.0
         self._aos_az = 0.0
@@ -328,7 +488,7 @@ class PolarSkyWidget(QWidget):
         f_lbl = QFont("Cascadia Mono", 8)
         f_lbl.setBold(True)
         qp.setFont(f_lbl)
-        qp.setPen(QColor("#64748B"))
+        qp.setPen(QColor("#97AFC6"))
         qp.drawText(QRectF(cx - 10, cy - R - 16, 20, 14), Qt.AlignCenter, "N")
         qp.drawText(QRectF(cx - 10, cy + R + 2, 20, 14), Qt.AlignCenter, "S")
         qp.drawText(QRectF(cx + R + 3, cy - 7, 14, 14), Qt.AlignCenter, "E")
@@ -381,7 +541,7 @@ class DopplerCurveWidget(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setMinimumSize(240, 176)
+        self.setMinimumSize(228, 118)
         self._samples: list[tuple[float, float, float]] = []  # (t_sec, dopp_hz, el_deg)
         self._dur = 1.0
         self._span = (0.0, 0.0)
@@ -439,21 +599,25 @@ class DopplerCurveWidget(QWidget):
         mid_y = mt + ph * 0.5
         qp.setPen(QPen(QColor("#263042"), 1.0, Qt.DashLine))
         qp.drawLine(QPointF(ml, mid_y), QPointF(ml + pw, mid_y))
-        qp.setPen(QColor("#64748B"))
+        qp.setPen(QColor("#97AFC6"))
         qp.drawText(QRectF(2, mt - 4, ml - 6, 14), Qt.AlignRight | Qt.AlignVCenter, f"+{int(y_lim)}")
         qp.drawText(QRectF(2, mid_y - 7, ml - 6, 14), Qt.AlignRight | Qt.AlignVCenter, "0 Hz")
         qp.drawText(QRectF(2, mt + ph - 10, ml - 6, 14), Qt.AlignRight | Qt.AlignVCenter, f"-{int(y_lim)}")
 
         # Elevation shaded area
         el_path = QPainterPath()
-        el_path.moveTo(px_x(self._samples[0][0]), mt + ph)
-        for t_s, _hz, el in self._samples:
+        el_path.moveTo(px_x(0), px_y_el(self._samples[0][2]))
+        for t_s, _hz, el in self._samples[1:]:
             el_path.lineTo(px_x(t_s), px_y_el(el))
+        qp.setBrush(Qt.NoBrush)
+        qp.setPen(QPen(QColor("#DBA94E"), 1.3))
+        qp.drawPath(el_path)
         el_path.lineTo(px_x(self._samples[-1][0]), mt + ph)
+        el_path.lineTo(px_x(0), mt + ph)
         el_path.closeSubpath()
         grad = QLinearGradient(0, mt, 0, mt + ph)
         grad.setColorAt(0.0, QColor(245, 158, 11, 55))
-        grad.setColorAt(1.0, QColor(245, 158, 11, 6))
+        grad.setColorAt(1.0, QColor(245, 158, 11, 20))
         qp.setPen(Qt.NoPen)
         qp.setBrush(grad)
         qp.drawPath(el_path)
@@ -472,11 +636,13 @@ class DopplerCurveWidget(QWidget):
 
         # Legend & time axis
         qp.setPen(QColor("#38BDF8"))
-        qp.drawText(QRectF(ml + 4, 3, max(160.0, pw - 44.0), 16), Qt.AlignLeft | Qt.AlignVCenter,
-                    f"Doppler {hi:+.0f} .. {lo:+.0f} Hz")
+        label = f"{hi:+.0f} … {lo:+.0f} Hz"
+        if qp.fontMetrics().horizontalAdvance("Doppler " + label) < pw - 44:
+            label = "Doppler " + label
+        qp.drawText(QRectF(ml + 4, 3, pw - 34, 16), Qt.AlignLeft | Qt.AlignVCenter, label)
         qp.setPen(QColor("#F59E0B"))
         qp.drawText(QRectF(ml + pw - 42, 3, 40, 16), Qt.AlignRight | Qt.AlignVCenter, "EL°")
-        qp.setPen(QColor("#64748B"))
+        qp.setPen(QColor("#97AFC6"))
         qp.drawText(QRectF(ml, mt + ph + 3, 60, 16), Qt.AlignLeft, "AOS 0s")
         qp.drawText(QRectF(ml + pw - 80, mt + ph + 3, 80, 16), Qt.AlignRight,
                     f"LOS {int(self._dur // 60)}:{int(self._dur % 60):02d}")

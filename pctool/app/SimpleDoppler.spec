@@ -33,7 +33,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='F4HWN-Doppler-Tool',
+    name='SimpleDoppler',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

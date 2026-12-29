@@ -27,6 +27,9 @@
 
 ## 四、本仓相对上游改了什么
 
+2026-12-29 的 SimpleDoppler 4.0 新增跨频段补偿、时钟追踪、收发准入及状态恢复修复，并整理 PC 选星与后台预测流程；详见 [更新公告](docs/更新公告-V4.0.0.md)。下表中的 6.3 回贴差异和旧提交列表是历史基线记录，不能当作 4.0 的完整差异统计。
+
+
 | 层 | 位置 | 内容 |
 |---|---|---|
 | 固件 DOPPLER 页 | `firmware/App/app/doppler.c`、`doppler.h` | 6.3 版回贴 + **6 条行为修复**：①手机交还 AOS（7101b2b）②TuneSafe 只看 `gCurrentFunction`（3b4a16e + d65903c）③`sub!=0` 武装（4f68f0e → 8d42f76）④侧键一重复回调（18375a7 + 75a6dd0）④b 侧键二边沿锁（2a49626，`doppler.c:633`）⑤退出不清 `ptt_down`（91479b1）。清单 `shared/devloop/evidence/fw-bugs-check.md:7-14` |

@@ -13,12 +13,26 @@
 
 业余卫星过境只有几分钟，多普勒频移让 FM 话音从清楚变噪声。常见做法是电脑实时喂频率给电台；
 本项目把计算**前置**：过境前在 PC/手机里算好整趟频率变化，写成表写进电台外部 flash，
-电台每 10 ms 一拍自己改频——全程不接电脑、不碰蓝牙，也不影响静噪与音频通路。
+电台按系统时钟推进过境并定期追频——全程不接电脑、不碰蓝牙，也不影响静噪与音频通路。
 
 三端一套数据：**固件**（`firmware/`，F4HWN v7.0.0 Fusion 基座 + DOPPLER 页）、
 **PC 工具**（`pctool/`，算过境/写表/排版器）、**安卓 App**（`app/`，查星/看天图/写表/SSTV）。
 
-## 0.2 现在什么状态（2026-11-29 16:48，gate 快照 `shared/devloop/evidence/gate-2026-11-29_164802/summary.tsv`）
+## 0.2 当前交付（2026-12-29，SimpleDoppler 4.0.0）
+
+本节覆盖下方旧快照。用户已授权整理本项目并执行本地 Git 提交；没有要求推送远端。
+
+- 交付目录：`artifacts/发布-V4.0.0/`；[4.0 公告](docs/更新公告-V4.0.0.md)、[验证记录](docs/验证记录-V4.0.0.md)、[MANIFEST](artifacts/发布-V4.0.0/MANIFEST.md)。
+- 固件仍基于 Fusion v7.0.0，信息页显示 SimpleDoppler V4；PC APP_VERSION=4.0.0。表格式、表区和串口协议保持现有约定。
+- 最终 image 119,680 B（余 1,152 B），assets 9,190 B，合并包 128,886 B，RAM 13,632 B。
+- 仿真 271 项通过 / 0 失败 / 1 跳过；发射准入集成检查 31 项通过；反向验证红 20 + 静态红 2 / 弃用 5 / 失败 0。
+- PC 14 层快速回归：11 通过 / 2 告警 / 1 跳过，内含 13 项 Qt 交互测试。Windows exe 63,120,947 B，后台启动日志确认 4.0.0，无 Traceback。
+- 发射集成检查从临时目录迁入 `firmware/tests/sim/tx_integration/`，可直接重跑；Qt 交互检查已接入 verify_all.sh 第 12 层。
+- 用户对先前手动烧录的测试构建反馈“差不多了”；没有逐项射频测量记录。本轮没有写设备、没有构建安卓端。
+- 仍待验证：长按发射屏显与实际频率一致性、仿真亚音表差异及部分亚音组合。PC 回归告警和跳过保留原样，不计作通过。
+- 根 artifacts/ 中不带版本号的旧文件继续保留，以版本目录和 MANIFEST 为准。旧发布索引已存入 `docs/发布索引-2026-12-29之前.md`。
+
+### 0.2a 历史快照（2026-11-29 16:48，gate 快照 `shared/devloop/evidence/gate-2026-11-29_164802/summary.tsv`）
 
 | 项 | 现值 | 证据 |
 |---|---|---|
@@ -146,7 +160,7 @@ python firmware/tests/sim/check_layout_overlap.py
 pctool/scripts/打开排版器.bat
 
 # 打 exe → OUT/dist，再复制成 artifacts/SimpleDoppler.exe
-cd pctool/app && python -m PyInstaller --noconfirm --clean --distpath OUT/dist --workpath OUT/build F4HWN-Doppler-Tool.spec
+cd pctool/app && python -m PyInstaller --noconfirm --clean --distpath OUT/dist --workpath OUT/build SimpleDoppler.spec
 
 # 安卓（子仓库 app/）
 cd app && ./build.bat        # gradle --offline assembleDebug
@@ -339,7 +353,7 @@ skill 正文与本文冲突时：**以实测为准**，并把结论回写进本�
 
 - **金样本 az 缺口（仍未关 [实测]）**：`table_v6.golden.bin` 5,368 B md5 `1e0aa9791605e39475e89db6fdd4d539`，3 条（ISS (ZARYA)/NOAA 19/RADIOSCAF，pts 55/73/31），样点区从 `0x1000` 起共 **159 个样点，az 字段 159/159 全 `00`**。代码侧已修（`pctool/app/doppler_core.py:670-675` 注释：「以前这里把 look() 已经算出来的 az 直接丢了，表里那一格恒 0」；`firmware/tests/sim/mktable.py:26` 有 `az0/az_span`），金样本是修复前生成的。关法：让 `app/tools/gen_golden.py` 喂非零 az（10/200/359）重生成 `table_v6_az.golden.bin` 再逐字节比。缺：这个新金样本 + 对比记录。
 - **双键同按**（决定不修）；**APK 1.5 写的表判 `BAD LAYOUT`**；zip 内 bin 仍是 6.3 的 `29b0684e…`。
-- **仿真编不到的部分**：`app.c` 派发层只能静态守（`check_dispatch.py`）；`GENERIC_Key_PTT` 是桩，`RADIO_PrepareTX` 拒发闸门没走过；亚音只能语义观测。
+- **仿真编不到的部分**：`app.c` 派发层只能静态守（`check_dispatch.py`）；常规仿真的 `GENERIC_Key_PTT` 是桩。4.0 已用 tx_integration 提取真实 RADIO_PrepareTX 拒发与松键逻辑验证；亚音仍是语义观测，需射频测量。
 - **编译环境**：本机 PIO 包里有 Arm GNU 14.2.1，`build_fw.bat` 双击就编（PIO → `%LOCALAPPDATA%\arm-gcc` → PATH）；PC 侧另装了 WinLibs GCC 16.2.0（`winget`），`check_env.bat` 逐项体检。**沙箱不是不能编**，早前失败是 PATH 没有 + `%TEMP%` 写不进。
 - **这一轮新增挂账**：① READY 子页按键与仿真脚本不一致（要改脚本 + 反控）；② `shared/tools/flash_gate.sh` 文档提到但不存在；③ `write_assets.py` 未接闸门、未写进 `shared/devloop/README.md`；④ 第 4 类资源余量（栈水位/内存峰值/低电压写 flash）没动，FLASH 97.13%；⑤ 金样本文件名纠错：真文件 `app/app/src/test/resources/table_v6.golden.bin`（5,368 B，159 个样点 az 全 0），`table_v6_az.golden.bin` 从未存在。
 - **真机未验清单**（`shared/devloop/evidence/real-device-session.md`）：POST-LISTEN 到 DONE 两屏、进度条真涨、`$C` 倒计时、`$K` 上电时长、侧键二 3 秒只换一档、EXIT 后 PTT 不挂。

@@ -16,15 +16,19 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone, timedelta
-from PySide6.QtCore import Qt, QObject, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from html import escape
+from PySide6.QtCore import QAbstractListModel, QModelIndex, QObject, QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QFrame,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox,
+    QAbstractItemView, QApplication, QCheckBox, QFrame,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView, QMainWindow, QMessageBox,
     QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSplitter, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
-from qt_widgets import DARK_QSS, DopplerCurveWidget, PolarSkyWidget, SpinnerWidget
+from qt_widgets import (
+    DARK_QSS, ChoiceBox, DopplerCurveWidget, ElidedLabel,
+    PassCheckDelegate, PolarSkyWidget, SatelliteDelegate, SpinnerWidget, satellite_icon,
+)
 
 import doppler_core as core
 import geo_locate
@@ -131,9 +135,9 @@ def msg_of(cmd, payload=b""):
     return struct.pack("<HH", cmd, len(payload)) + payload
 
 
-# 产品名与版本号（与安卓 App「简单多普勒」同一套叫法；BG0FPJ 是作者，不删）。
-APP_NAME = "简单多普勒"
-APP_VERSION = "3.1"
+# 产品名统一为 SimpleDoppler；BG0FPJ 为作者署名。
+APP_NAME = "SimpleDoppler"
+APP_VERSION = "4.0.0"
 
 # 能读写多普勒过境表的最低固件 proto（0x076A 回包第一字节）。
 # 6 = 带第二套逻辑页 + 表族命令；比它老的固件没有 0x0760/0x0762/0x0764。
@@ -768,16 +772,24 @@ def name_keys(sat):
     return {k for k in keys if k}
 
 
-def sat_match(sat, query):
+def _search_words(query):
+    return tuple(w for w in (norm_key(x) for x in query.split()) if w)
+
+
+def _matches(keys, number, words):
     """模糊匹配。查询按空格切成词，这些词必须**一起出现在同一个键里**：
     分开判会让 "rs 90" 命中 TDRS 11（NORAD 49013 里正好有 90）。
     NORAD 只在整串查询时单独比，它是编号不是名字。"""
-    words = [w for w in (norm_key(x) for x in query.split()) if w]
     if not words:
         return True
-    if any(all(w in k for w in words) for k in name_keys(sat)):
-        return True
-    return len(words) == 1 and words[0] in norm_key(sat.norad)
+    if len(words) == 1:
+        word = words[0]
+        return word in number or any(word in k for k in keys)
+    return any(all(w in k for w in words) for k in keys)
+
+
+def sat_match(sat, query):
+    return _matches(name_keys(sat), str(sat.norad), _search_words(query))
 
 
 def wide_len(text):
@@ -978,13 +990,55 @@ def refresh_entry_freqs(sats, entries, current_sat=None):
 
 # ------------------------------------------------------------------ PySide6 UI
 class _QtBridge(QObject):
+    cached_sats = Signal(object, float)           # (sats, timestamp)
     sats_loaded = Signal(object, object)          # (sats_or_None, err_or_None)
+    next_ready = Signal(object, object, bool)     # (job, batch, last)
     passes_ready = Signal(int, object)            # (gen, passes)
+    passes_failed = Signal(int, str)
     ports_ready = Signal(object)                  # (list[str])
     write_progress = Signal(str, int)             # (text, pct)
     write_done = Signal(str, str)                 # (text, level)
     write_finished = Signal()
     locate_done = Signal(bool, object, object)    # (manual, LocationResult|None, err|None)
+
+
+class _SatelliteModel(QAbstractListModel):
+    """Only format rows requested by Qt, even with a full TLE catalogue."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.items = []
+        self.favourites = set()
+        self.tz = None
+
+    def replace(self, items, favourites, tz):
+        self.beginResetModel()
+        self.items, self.favourites, self.tz = items, favourites, tz
+        self.endResetModel()
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.items)
+
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid() or not 0 <= index.row() < len(self.items):
+            return None
+        sat = self.items[index.row()]
+        if role in (Qt.DisplayRole, Qt.AccessibleTextRole):
+            return f"{sat.name}  ·  NORAD {sat.norad}"
+        if role not in (Qt.UserRole, Qt.ToolTipRole):
+            return None
+        window = self.parent()
+        upcoming = window.nextp.get(sat.norad)
+        when = local(upcoming[0], self.tz) if upcoming else None
+        if role == Qt.ToolTipRole:
+            text = f"{sat.name}  ·  NORAD {sat.norad}"
+            if upcoming:
+                text += f"\n{when:%m-%d %H:%M}  ·  {upcoming[1]:.0f}°"
+            return text
+        pending = not window.station_unset and sat.norad not in window.nextp
+        return (window._label(sat, self.favourites).strip(), str(sat.norad),
+                when.strftime("%H:%M") if when else ("…" if pending else "—"),
+                upcoming[1] if upcoming else None)
 
 
 class _CompatLineEdit(QLineEdit):
@@ -1009,11 +1063,17 @@ class Tool(QMainWindow):
 
         self.setWindowTitle(tr("{app} · 写表").format(app=tr(APP_NAME)))
         self._load_window_icon()
-        self.resize(1340, 860)
-        self.setMinimumSize(1024, 700)
+        area = self.screen().availableGeometry()
+        self.setMinimumSize(960, 580)
+        self.resize(min(1340, area.width() - 24), min(860, area.height() - 52))
 
         self.sats = []
-        self._list = []
+        self.sat_model = _SatelliteModel(self)
+        self._search_index = []
+        self._next_job = None
+        self._next_timer = QTimer(self)
+        self._next_timer.setSingleShot(True)
+        self._next_timer.timeout.connect(self._start_next_passes)
         self._am_base = None
         self.station_unset = False
         self.np_err = []
@@ -1021,6 +1081,7 @@ class Tool(QMainWindow):
         self.tle_offline = False
         self.tle_err = ""
         self.tle_from_cache = False
+        self._tle_loading = False
         self.by_norad = {}
         self.sat = None
         self.satrec = None
@@ -1041,13 +1102,22 @@ class Tool(QMainWindow):
         self.el_filter = 0
         self.only_checked = False
         self._recalc_gen = 0
+        self._pass_timer = QTimer(self)
+        self._pass_timer.setSingleShot(True)
+        self._pass_timer.timeout.connect(self._run_prediction)
+        self._pass_thread = None
+        self._pending_prediction = None
+        self._pass_note = None
         self._ui_updating = False
         self._auto_clock_port = None
         self._locating = False
 
         self._bridge = _QtBridge(self)
+        self._bridge.cached_sats.connect(self._on_cached_sats)
         self._bridge.sats_loaded.connect(self._on_sats_loaded)
+        self._bridge.next_ready.connect(self._on_next_ready)
         self._bridge.passes_ready.connect(self._on_passes_ready)
+        self._bridge.passes_failed.connect(self._on_passes_failed)
         self._bridge.ports_ready.connect(self._apply_ports)
         self._bridge.write_progress.connect(self._on_write_progress)
         self._bridge.write_done.connect(self._on_write_done)
@@ -1057,12 +1127,20 @@ class Tool(QMainWindow):
         self.build()
         self.reload_ports(async_scan=True)
         self.load_group()
-        QTimer.singleShot(150, lambda: self.load_group(force=True))
         QTimer.singleShot(300, lambda: self._start_locate(manual=False))
 
         self._tle_timer = QTimer(self)
         self._tle_timer.timeout.connect(self._auto_refresh_tle)
         self._tle_timer.start(600_000)
+
+    def closeEvent(self, event):
+        super().closeEvent(event)
+        if event.isAccepted():
+            self._cancel_next_passes()
+            self._pass_timer.stop()
+            self._pending_prediction = None
+            self._recalc_gen += 1
+            self._tle_timer.stop()
 
     def _load_window_icon(self):
         icon = QIcon()
@@ -1176,7 +1254,7 @@ class Tool(QMainWindow):
         self.cfg["lang"] = i18n.get_language()
         self.save_cfg()
         self.setWindowTitle(tr("{app} · 写表").format(app=tr(APP_NAME)))
-        self.btn_lang.setText("中" if i18n.get_language() == "zh" else "EN")
+        self.btn_lang.setText("EN" if i18n.get_language() == "zh" else "中")
         for fn in self._lang_hooks:
             try:
                 fn()
@@ -1191,19 +1269,27 @@ class Tool(QMainWindow):
         if self.sat:
             self._show_freq()
             self.lbl_blurb.setText(tr(self.sat.blurb or "业余卫星"))
-            self.lbl_blurb.adjustSize()
-        if self.passes:
+        if self._pass_note:
+            self._pass_message(*self._pass_note)
+        else:
             self.show_passes(self.passes)
-        self.queue_update()
+        if self.queue:
+            self.queue_update()
 
     def _render_count(self):
-        if self.station_unset:
-            self.lbl_count.setText(tr("{n} 颗 未设台站").format(n=len(self.sats)))
+        n = len(self._list)
+        if self.e_search.text().strip():
+            self.lbl_count.setText(tr("{n} 个结果").format(n=n))
         else:
-            self.lbl_count.setText(tr("{n} 颗").format(n=len(self.sats)))
+            self.lbl_count.setText(tr("{n} 颗").format(n=n))
 
     def _render_tle_line(self):
         n = len(self.sats)
+        if self._tle_loading:
+            self.btn_tle.setText(tr("更新中…"))
+            self.lbl_tle.setText(tr("正在更新星历…") if n else tr("正在载入星历…"))
+            self.lbl_tle.setStyleSheet("color: #7FB7F7; font-size: 12px;")
+            return
         if not n:
             return
         if self.tle_offline:
@@ -1249,41 +1335,56 @@ class Tool(QMainWindow):
         self.setCentralWidget(root)
 
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(12, 12, 12, 12)
-        outer.setSpacing(10)
+        outer.setContentsMargins(10, 10, 10, 10)
+        outer.setSpacing(8)
 
         # ---- Top header bar ----
         top = QFrame()
         top.setObjectName("toolbar")
         top_l = QHBoxLayout(top)
-        top_l.setContentsMargins(14, 8, 14, 8)
-        top_l.setSpacing(10)
+        top_l.setContentsMargins(12, 6, 12, 6)
+        top_l.setSpacing(8)
 
+        logo = QLabel()
+        logo.setPixmap(satellite_icon(30, self.devicePixelRatioF()))
+        top_l.addWidget(logo)
         self.lbl_app = QLabel()
         self.lbl_app.setObjectName("titleLabel")
         self._tx(self.lbl_app, APP_NAME)
         top_l.addWidget(self.lbl_app)
 
         lbl_ver = QLabel(f"v{APP_VERSION} · BG0FPJ")
-        lbl_ver.setObjectName("badgeInfo")
+        lbl_ver.setObjectName("versionLabel")
         top_l.addWidget(lbl_ver)
+        top_l.addStretch(1)
+
+        self.lbl_tz = ElidedLabel()
+        self.lbl_tz.setObjectName("dimLabel")
+        top_l.addWidget(self.lbl_tz)
+        self.cb_tz_mode = ChoiceBox()
+        self.cb_tz_mode.setMinimumWidth(128)
+        self.cb_tz_mode.currentIndexChanged.connect(self.on_tz_mode)
+        top_l.addWidget(self.cb_tz_mode)
+        self.e_tz = _CompatLineEdit(str(self.cfg.get("tz", "")))
+        self.e_tz.setFixedWidth(56)
+        self.e_tz.editingFinished.connect(self.on_tz_edit)
+        top_l.addWidget(self.e_tz)
+        top_l.addSpacing(8)
 
         self.tle_spinner = SpinnerWidget(16)
         top_l.addWidget(self.tle_spinner)
 
-        self.lbl_tle = QLabel()
+        self.lbl_tle = ElidedLabel()
         self.lbl_tle.setObjectName("dimLabel")
         top_l.addWidget(self.lbl_tle)
-
-        top_l.addStretch(1)
 
         self.btn_tle = QPushButton()
         self._tx(self.btn_tle, "更新 TLE")
         self.btn_tle.clicked.connect(lambda: self.load_group(force=True))
         top_l.addWidget(self.btn_tle)
 
-        self.btn_lang = QPushButton("中" if i18n.get_language() == "zh" else "EN")
-        self.btn_lang.setFixedWidth(44)
+        self.btn_lang = QPushButton("EN" if i18n.get_language() == "zh" else "中")
+        self.btn_lang.setFixedWidth(52)
         self.btn_lang.clicked.connect(
             lambda: self.set_language("en" if i18n.get_language() == "zh" else "zh"))
         top_l.addWidget(self.btn_lang)
@@ -1292,21 +1393,22 @@ class Tool(QMainWindow):
 
         # ---- Main 2-column splitter ----
         splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
         splitter.setHandleWidth(8)
         outer.addWidget(splitter, 1)
 
         # ==== LEFT SIDEBAR: Satellites ====
         left = QFrame()
         left.setObjectName("sidebar")
-        left.setMinimumWidth(285)
+        left.setMinimumWidth(250)
         left.setMaximumWidth(390)
         ll = QVBoxLayout(left)
-        ll.setContentsMargins(12, 12, 12, 10)
+        ll.setContentsMargins(10, 10, 10, 8)
         ll.setSpacing(8)
 
         lhdr = QHBoxLayout()
         lbl_sat_hdr = QLabel()
-        lbl_sat_hdr.setStyleSheet("font-size: 14px; font-weight: 700; color: #F0F6FC;")
+        lbl_sat_hdr.setObjectName("sectionTitle")
         self._tx(lbl_sat_hdr, "卫星")
         lhdr.addWidget(lbl_sat_hdr)
         lhdr.addStretch(1)
@@ -1316,12 +1418,22 @@ class Tool(QMainWindow):
         ll.addLayout(lhdr)
 
         self.e_search = _CompatLineEdit()
+        self.e_search.setObjectName("satSearch")
         self.e_search.setClearButtonEnabled(True)
         def _upd_search_ph():
             self.e_search.setPlaceholderText(tr("搜索：名字/别名/NORAD"))
+            self.e_search.setAccessibleName(tr("搜索：名字/别名/NORAD"))
         _upd_search_ph()
         self._lang_hooks.append(_upd_search_ph)
-        self.e_search.textChanged.connect(lambda _t: self.fill_list())
+        self.e_search.textChanged.connect(self.fill_list)
+        self.e_search.returnPressed.connect(self._open_search_result)
+        QShortcut(QKeySequence.Find, self).activated.connect(self._focus_search)
+        down = QShortcut(QKeySequence(Qt.Key_Down), self.e_search)
+        down.setContext(Qt.WidgetShortcut)
+        down.activated.connect(self._open_search_result)
+        clear_search = QShortcut(QKeySequence(Qt.Key_Escape), left)
+        clear_search.setContext(Qt.WidgetWithChildrenShortcut)
+        clear_search.activated.connect(self.e_search.clear)
         ll.addWidget(self.e_search)
 
         sort_row = QHBoxLayout()
@@ -1336,57 +1448,62 @@ class Tool(QMainWindow):
             self.sort_btns[k] = b
         ll.addLayout(sort_row)
 
-        self.sat_table = QTableWidget(0, 2)
-        self.sat_table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.sat_table = QListView()
+        self.sat_table.setObjectName("satList")
+        self.sat_table.setModel(self.sat_model)
+        self.sat_table.setItemDelegate(SatelliteDelegate(self.sat_table))
+        self.sat_table.setUniformItemSizes(True)
+        self.sat_table.setMouseTracking(True)
+        self.sat_table.setCursor(Qt.PointingHandCursor)
+        self.sat_table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.sat_table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.sat_table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.sat_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.sat_table.setAlternatingRowColors(True)
-        self.sat_table.verticalHeader().setVisible(False)
-        self.sat_table.horizontalHeader().setVisible(False)
-        self.sat_table.setShowGrid(False)
-        self.sat_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.sat_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.sat_table.itemSelectionChanged.connect(self.on_pick)
+        self.sat_table.selectionModel().selectionChanged.connect(self.on_pick)
         ll.addWidget(self.sat_table, 1)
 
-        lbl_credit = QLabel()
-        lbl_credit.setObjectName("dimLabel")
-        lbl_credit.setWordWrap(True)
-        def _upd_credit():
-            lbl_credit.setText(tr("{app} v{v}\nF4HWN Fusion v7.0.0 · BG0FPJ").format(
-                app=tr(APP_NAME), v=APP_VERSION))
-        _upd_credit()
-        self._lang_hooks.append(_upd_credit)
-        ll.addWidget(lbl_credit)
+        self.sat_empty = QLabel()
+        self.sat_empty.setObjectName("dimLabel")
+        self.sat_empty.setAlignment(Qt.AlignCenter)
+        self.sat_empty.setWordWrap(True)
+        self._tx(self.sat_empty, "没有匹配的卫星\n试试别名或 NORAD 编号")
+        self.sat_empty.hide()
+        ll.addWidget(self.sat_empty, 1)
+        shortcuts = QLabel()
+        shortcuts.setObjectName("shortcutHint")
+        shortcuts.setAlignment(Qt.AlignCenter)
+        self._tx(shortcuts, "Ctrl+F 搜索   ·   Enter 打开   ·   Esc 清除")
+        ll.addWidget(shortcuts)
 
         splitter.addWidget(left)
 
         # ==== RIGHT WORKSPACE ====
         right_w = QWidget()
+        right_w.setObjectName("workspace")
         rl = QVBoxLayout(right_w)
         rl.setContentsMargins(0, 0, 0, 0)
-        rl.setSpacing(10)
+        rl.setSpacing(8)
 
         # -- 1. Satellite Card --
         card = QFrame()
         card.setObjectName("card")
         cl = QHBoxLayout(card)
-        cl.setContentsMargins(14, 12, 14, 12)
-        cl.setSpacing(14)
+        cl.setContentsMargins(12, 10, 12, 10)
+        cl.setSpacing(12)
 
         self.lbl_pic = QLabel()
-        self.lbl_pic.setFixedSize(92, 92)
+        self.lbl_pic.setFixedSize(80, 80)
         self.lbl_pic.setAlignment(Qt.AlignCenter)
         self.lbl_pic.setStyleSheet(
             "background-color: #0B1018; border: 1px solid #263042; border-radius: 10px; color: #475569; font-weight: 700;")
         cl.addWidget(self.lbl_pic, 0, Qt.AlignTop)
 
         info_col = QVBoxLayout()
-        info_col.setSpacing(5)
+        info_col.setSpacing(4)
 
         r0 = QHBoxLayout()
         r0.setSpacing(8)
-        self.lbl_name = QLabel("—")
+        self.lbl_name = ElidedLabel("—")
         self.lbl_name.setObjectName("satNameLabel")
         r0.addWidget(self.lbl_name)
         self.lbl_norad = QLabel("")
@@ -1397,7 +1514,8 @@ class Tool(QMainWindow):
         r0.addWidget(self.lbl_mode)
         r0.addStretch(1)
         self.btn_fav = QPushButton()
-        self._tx(self.btn_fav, "★ 收藏")
+        self._lang_hooks.append(self._render_favourite)
+        self._render_favourite()
         self.btn_fav.clicked.connect(self.toggle_fav)
         r0.addWidget(self.btn_fav)
         info_col.addLayout(r0)
@@ -1407,7 +1525,7 @@ class Tool(QMainWindow):
         self.lbl_freq = QLabel("—")
         self.lbl_freq.setObjectName("freqBigLabel")
         r1.addWidget(self.lbl_freq)
-        self.lbl_tone = QLabel("")
+        self.lbl_tone = ElidedLabel()
         self.lbl_tone.setObjectName("monoLabel")
         r1.addWidget(self.lbl_tone)
         r1.addStretch(1)
@@ -1419,11 +1537,12 @@ class Tool(QMainWindow):
         lbl_tr.setObjectName("dimLabel")
         self._tx(lbl_tr, "转发器")
         r2.addWidget(lbl_tr)
-        self.cb_trans = QComboBox()
-        self.cb_trans.setMinimumWidth(260)
+        self.cb_trans = ChoiceBox()
+        self.cb_trans.setMinimumWidth(222)
+        self.cb_trans.setSizeAdjustPolicy(ChoiceBox.AdjustToMinimumContentsLengthWithIcon)
         self.cb_trans.currentIndexChanged.connect(self.on_trans_change)
         r2.addWidget(self.cb_trans)
-        self.lbl_extra = QLabel("")
+        self.lbl_extra = ElidedLabel()
         self.lbl_extra.setObjectName("monoLabel")
         r2.addWidget(self.lbl_extra, 1)
         info_col.addLayout(r2)
@@ -1439,7 +1558,6 @@ class Tool(QMainWindow):
         fc.addWidget(lbl_cd)
         self.ent_custom_down = _CompatLineEdit()
         self.ent_custom_down.setFixedWidth(115)
-        self.ent_custom_down.returnPressed.connect(self._on_custom_commit)
         self.ent_custom_down.editingFinished.connect(self._on_custom_commit)
         fc.addWidget(self.ent_custom_down)
 
@@ -1449,7 +1567,6 @@ class Tool(QMainWindow):
         fc.addWidget(lbl_cu)
         self.ent_custom_up = _CompatLineEdit()
         self.ent_custom_up.setFixedWidth(115)
-        self.ent_custom_up.returnPressed.connect(self._on_custom_commit)
         self.ent_custom_up.editingFinished.connect(self._on_custom_commit)
         fc.addWidget(self.ent_custom_up)
         fc.addStretch(1)
@@ -1460,7 +1577,7 @@ class Tool(QMainWindow):
         self.lbl_blurb.setObjectName("dimLabel")
         self.lbl_blurb.setWordWrap(True)
         self.lbl_blurb.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        self.lbl_blurb.setMinimumHeight(48)
+        self.lbl_blurb.setTextFormat(Qt.PlainText)
         self.lbl_blurb.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         info_col.addWidget(self.lbl_blurb)
 
@@ -1471,8 +1588,8 @@ class Tool(QMainWindow):
         pbar = QFrame()
         pbar.setObjectName("card")
         pl = QHBoxLayout(pbar)
-        pl.setContentsMargins(12, 8, 12, 8)
-        pl.setSpacing(8)
+        pl.setContentsMargins(10, 7, 10, 7)
+        pl.setSpacing(6)
 
         def _add_param(key, val, width):
             lb = QLabel()
@@ -1485,17 +1602,19 @@ class Tool(QMainWindow):
             pl.addWidget(ed)
             return ed
 
-        self.e_lat = _add_param("纬度", self.cfg.get("lat", ""), 92)
-        self.e_lon = _add_param("经度", self.cfg.get("lon", ""), 96)
+        self.e_lat = _add_param("纬度", self.cfg.get("lat", ""), 82)
+        self.e_lon = _add_param("经度", self.cfg.get("lon", ""), 90)
 
         self.btn_locate = QPushButton()
         self.btn_locate.setObjectName("chipBtn")
         self._tx(self.btn_locate, "定位")
-        self.btn_locate.setToolTip(tr("自动定位（优先系统定位，失败回退 IP 粗定位）"))
+        self._lang_hooks.append(lambda: self.btn_locate.setToolTip(tr("自动定位（优先系统定位，失败回退 IP 粗定位）")))
+        self._lang_hooks[-1]()
         self.btn_locate.clicked.connect(lambda: self._start_locate(manual=True))
         pl.addWidget(self.btn_locate)
 
-        self.e_days = _add_param("天数", self.cfg.get("days", 3), 44)
+        pl.addStretch(1)
+        self.e_days = _add_param("天数", self.cfg.get("days", 3), 40)
         self.e_el = _add_param("仰角°", self.cfg.get("min_el", 10.0), 54)
         self.e_step = _add_param("间隔s", self.cfg.get("step", 10.0), 54)
 
@@ -1503,26 +1622,14 @@ class Tool(QMainWindow):
         self.btn_calc.setObjectName("accentBtn")
         self._tx(self.btn_calc, "计算")
         self.btn_calc.clicked.connect(self.recalc)
+        pl.addStretch(1)
         pl.addWidget(self.btn_calc)
 
-        pl.addSpacing(4)
-        self.cb_tz_mode = QComboBox()
-        self.cb_tz_mode.setMinimumWidth(136)
-        self.cb_tz_mode.currentIndexChanged.connect(self.on_tz_mode)
-        pl.addWidget(self.cb_tz_mode)
-
-        self.e_tz = _CompatLineEdit(str(self.cfg.get("tz", "")))
-        self.e_tz.setFixedWidth(48)
-        self.e_tz.editingFinished.connect(self.on_tz_edit)
-        pl.addWidget(self.e_tz)
-
-        self.lbl_tz = QLabel("")
-        self.lbl_tz.setObjectName("dimLabel")
-        pl.addWidget(self.lbl_tz, 1)
         rl.addWidget(pbar)
 
         # -- 3. Middle area: Pass table (top) + Instrument panel (bottom) --
         self.vsplit = QSplitter(Qt.Vertical)
+        self.vsplit.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
         self.vsplit.setHandleWidth(8)
         self.vsplit.setChildrenCollapsible(False)
         rl.addWidget(self.vsplit, 1)
@@ -1530,17 +1637,18 @@ class Tool(QMainWindow):
         # Pass list panel
         pass_card = QFrame()
         pass_card.setObjectName("card")
-        pass_card.setMinimumHeight(180)
+        pass_card.setMinimumHeight(142)
         pcl = QVBoxLayout(pass_card)
-        pcl.setContentsMargins(12, 10, 12, 10)
+        pcl.setContentsMargins(10, 8, 10, 8)
         pcl.setSpacing(8)
 
         frow = QHBoxLayout()
         frow.setSpacing(6)
         lbl_flt = QLabel()
-        lbl_flt.setObjectName("dimLabel")
-        self._tx(lbl_flt, "筛选")
+        lbl_flt.setObjectName("sectionTitle")
+        self._tx(lbl_flt, "过境预报")
         frow.addWidget(lbl_flt)
+        frow.addSpacing(6)
 
         self.fbtns = {}
         for val, key in ((0, "全部"), (30, "30°+"), (60, "60°+")):
@@ -1561,10 +1669,9 @@ class Tool(QMainWindow):
         frow.addWidget(self.btn_checked)
 
         frow.addStretch(1)
-        lbl_hint = QLabel()
-        lbl_hint.setObjectName("dimLabel")
-        self._tx(lbl_hint, "点表头排序")
-        frow.addWidget(lbl_hint)
+        self.lbl_checked = ElidedLabel()
+        self.lbl_checked.setObjectName("dimLabel")
+        frow.addWidget(self.lbl_checked)
 
         self.btn_toggle_inst = QPushButton()
         self.btn_toggle_inst.setObjectName("chipBtn")
@@ -1575,13 +1682,18 @@ class Tool(QMainWindow):
         pcl.addLayout(frow)
 
         self.pass_table = QTableWidget(0, 7)
+        self.pass_table.setItemDelegateForColumn(0, PassCheckDelegate(self.pass_table))
         self.pass_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.pass_table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.pass_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.pass_table.setAlternatingRowColors(True)
+        self.pass_table.setMouseTracking(True)
+        self.pass_table.setCursor(Qt.PointingHandCursor)
         self.pass_table.verticalHeader().setVisible(False)
         self.pass_table.setShowGrid(False)
         hdr = self.pass_table.horizontalHeader()
+        self._lang_hooks.append(lambda: hdr.setToolTip(tr("点表头排序")))
+        self._lang_hooks[-1]()
         hdr.setSectionResizeMode(0, QHeaderView.Fixed)
         self.pass_table.setColumnWidth(0, 36)
         for col in range(1, 7):
@@ -1589,6 +1701,16 @@ class Tool(QMainWindow):
         hdr.sectionClicked.connect(self._on_header_click)
         self.pass_table.cellClicked.connect(self._on_pass_cell_click)
         self.pass_table.itemSelectionChanged.connect(self.on_row)
+        check_pass = QShortcut(QKeySequence(Qt.Key_Space), self.pass_table)
+        check_pass.setContext(Qt.WidgetShortcut)
+        check_pass.activated.connect(lambda: self._on_pass_cell_click(self.pass_table.currentRow(), 0))
+        self.pass_empty = QLabel()
+        self.pass_empty.setObjectName("dimLabel")
+        self.pass_empty.setAlignment(Qt.AlignCenter)
+        self.pass_empty.setWordWrap(True)
+        self.pass_empty.setAttribute(Qt.WA_TransparentForMouseEvents)
+        empty_layout = QVBoxLayout(self.pass_table.viewport())
+        empty_layout.addWidget(self.pass_empty)
         pcl.addWidget(self.pass_table, 1)
 
         self.vsplit.addWidget(pass_card)
@@ -1596,17 +1718,17 @@ class Tool(QMainWindow):
         # Instrument & detail panel (3 sub-cards: Polar Sky | Doppler Curve | Pass Metrics)
         self.inst_card = QFrame()
         self.inst_card.setObjectName("card")
-        self.inst_card.setMinimumHeight(170)
+        self.inst_card.setMinimumHeight(132)
         il = QHBoxLayout(self.inst_card)
         il.setContentsMargins(10, 6, 10, 6)
         il.setSpacing(10)
 
         self.polar = PolarSkyWidget()
-        self.polar.setFixedWidth(168)
-        il.addWidget(self.polar)
+        self.polar.setMaximumWidth(225)
+        il.addWidget(self.polar, 2)
 
         self.curve = DopplerCurveWidget()
-        il.addWidget(self.curve, 5)
+        il.addWidget(self.curve, 4)
 
         det_box = QFrame()
         det_box.setObjectName("subCard")
@@ -1618,7 +1740,8 @@ class Tool(QMainWindow):
         det_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         self.lbl_detail = QLabel("")
         self.lbl_detail.setObjectName("monoLabel")
-        self.lbl_detail.setStyleSheet("font-family: 'Cascadia Mono','Consolas',monospace; font-size: 11.5px; color: #C9D1D9; background: transparent;")
+        self.lbl_detail.setTextFormat(Qt.RichText)
+        self.lbl_detail.setStyleSheet("font-size: 12px; color: #C9D4E1; background: transparent;")
         self.lbl_detail.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.lbl_detail.setWordWrap(True)
         self.lbl_detail.setAlignment(Qt.AlignTop | Qt.AlignLeft)
@@ -1633,34 +1756,33 @@ class Tool(QMainWindow):
         self.vsplit.setStretchFactor(1, 2)
         self._saved_vsplit_sizes = [340, 210]
         self.vsplit.setSizes(self._saved_vsplit_sizes)
+        self.vsplit.setMinimumHeight(self.vsplit.minimumSizeHint().height())
 
         # -- 4. Bottom Radio Write & Queue Control Bar --
         bot = QFrame()
         bot.setObjectName("bottomBar")
         bl = QVBoxLayout(bot)
-        bl.setContentsMargins(12, 8, 12, 8)
-        bl.setSpacing(6)
+        bl.setContentsMargins(10, 7, 10, 7)
+        bl.setSpacing(4)
 
         row_ctrl = QHBoxLayout()
-        row_ctrl.setSpacing(8)
+        row_ctrl.setSpacing(6)
 
         self.btn_port = QPushButton()
         self._tx(self.btn_port, "端口")
         self.btn_port.clicked.connect(lambda: self.reload_ports(async_scan=True))
         row_ctrl.addWidget(self.btn_port)
 
-        self.cb_port = QComboBox()
+        self.cb_port = ChoiceBox()
         self.cb_port.setEditable(True)
-        self.cb_port.setFixedWidth(104)
+        self.cb_port.setFixedWidth(88)
         row_ctrl.addWidget(self.cb_port)
 
         self._port_count = 0
         self.lbl_port_badge = QLabel()
         self.lbl_port_badge.setObjectName("badgeErr")
         self._render_port_badge()
-        row_ctrl.addWidget(self.lbl_port_badge)
-
-        row_ctrl.addSpacing(6)
+        row_ctrl.addStretch(1)
         self.btn_qadd = QPushButton()
         self._tx(self.btn_qadd, "＋ 待写")
         self.btn_qadd.clicked.connect(self.queue_add)
@@ -1677,10 +1799,6 @@ class Tool(QMainWindow):
 
         row_ctrl.addStretch(1)
 
-        self.lbl_status = QLabel("")
-        self.lbl_status.setObjectName("dimLabel")
-        row_ctrl.addWidget(self.lbl_status)
-
         self.btn_write = QPushButton()
         self.btn_write.setObjectName("primaryBtn")
         self._tx(self.btn_write, "写入电台")
@@ -1689,16 +1807,33 @@ class Tool(QMainWindow):
 
         bl.addLayout(row_ctrl)
 
+        status_row = QHBoxLayout()
+        status_row.addWidget(self.lbl_port_badge)
+        self.lbl_status = ElidedLabel()
+        self.lbl_status.setObjectName("dimLabel")
+        status_row.addWidget(self.lbl_status, 1)
+        bl.addLayout(status_row)
+
         self.prog = QProgressBar()
         self.prog.setRange(0, 100)
         self.prog.setValue(0)
         self.prog.setTextVisible(False)
-        self.prog.setFixedHeight(6)
-        bl.addWidget(self.prog)
+        self.prog.setFixedWidth(120)
+        self.prog.hide()
+        status_row.addWidget(self.prog)
 
         rl.addWidget(bot)
-        splitter.addWidget(right_w)
-        splitter.setSizes([310, 1010])
+        # Let compact displays scroll instead of overlapping the station
+        # controls and the pass table when the satellite description wraps.
+        workspace = QScrollArea()
+        workspace.setFrameShape(QFrame.NoFrame)
+        workspace.setWidgetResizable(True)
+        workspace.setStyleSheet("QScrollArea { background: transparent; }")
+        workspace.setMinimumWidth(670)
+        workspace.setWidget(right_w)
+        right_w.setAutoFillBackground(False)
+        splitter.addWidget(workspace)
+        splitter.setSizes([300, 1010])
 
         self._tz_row_refresh()
         self._style_sort_chips()
@@ -1725,9 +1860,11 @@ class Tool(QMainWindow):
         self.lbl_status.setStyleSheet(f"color: {colors.get(level, '#94A3B8')}; font-weight: 600;")
 
     def _set_busy(self, busy):
+        self.prog.setVisible(busy)
         self.busy = busy
         self._busy_radio = busy
-        for w in (self.btn_write, self.btn_calc, self.btn_tle, self.btn_qadd, self.btn_qclr, self.btn_port):
+        self.btn_tle.setEnabled(not busy and not self._tle_loading)
+        for w in (self.btn_write, self.btn_calc, self.btn_qadd, self.btn_qclr, self.btn_port):
             w.setEnabled(not busy)
 
     # --- serial ports -----------------------------------------------
@@ -1840,60 +1977,33 @@ class Tool(QMainWindow):
         return merged
 
     def load_group(self, force=False):
-        self.lbl_count.setText(tr("更新星历…") if force else tr("载入…"))
+        if self._tle_loading or self.busy:
+            return
+        self._tle_loading = True
         self.btn_tle.setEnabled(False)
-        self.btn_tle.setText(tr("更新中…"))
         self.tle_spinner.start()
-        self.lbl_tle.setText(tr("正在更新星历…") if force else tr("正在载入星历…"))
-        self.lbl_tle.setStyleSheet("color: #58A6FF; font-size: 12px; font-weight: 600;")
-        self.tle_offline = False
-        self.tle_from_cache = False
-        self.tle_at = 0.0
+        self._render_tle_line()
+        if not self.sats:
+            self.lbl_count.setText(tr("载入…"))
 
         def work():
             try:
-                cache = self._tle_cache()
-                c_mtime = cache_file_time()
-                if (not force) and len(cache) >= 50 and c_mtime and (time.time() - c_mtime < 600):
-                    sats = []
-                    for norad_s, v in cache.items():
-                        try:
-                            norad = int(norad_s)
-                            name, l1, l2 = v[0], v[1], v[2]
-                            nm = sat_freq.EXTRA.get(norad) or name
-                            st = core.Sat(norad, nm, 145.800, "未知", "")
-                            st.tle = (name, l1, l2)
-                            if norad in sat_freq.EXTRA:
-                                sat_freq.fill_extra(st)
-                            else:
-                                sat_freq.fill(st)
-                            sats.append(st)
-                        except Exception:
-                            continue
-                    if sats:
-                        have = {x.norad for x in sats} if core._BULK else set()
-                        for norad in ([n for n in sat_freq.EXTRA if n not in have] if have else []):
-                            got_one = self._tle_for(norad)
-                            if not got_one:
-                                continue
-                            name, l1, l2 = got_one
-                            st = core.Sat(norad, sat_freq.EXTRA[norad], 145.800, "未知", "")
-                            st.tle = (name, l1, l2)
-                            sat_freq.fill_extra(st)
-                            sats.append(st)
-                        stamps = [tle_stamp(v) for v in cache.values()]
-                        stamps = [s for s in stamps if s]
-                        self.tle_at = min(stamps) if stamps else cache_file_time()
-                        self.tle_from_cache = True
-                        self._bridge.sats_loaded.emit(sats, None)
-                        return
+                # A cold start should be usable immediately, even when the
+                # network times out. Only one refresh may be in flight.
+                if not force:
+                    cache = self._tle_cache()
+                    cached = merge_cached([], cache)
+                    if cached:
+                        stamps = [tle_stamp(v) for v in cache.values() if isinstance(v, (list, tuple))]
+                        stamp = min((s for s in stamps if s), default=cache_file_time())
+                        self._bridge.cached_sats.emit(cached, stamp)
 
                 got = core.fetch_group("amateur")
                 sats = []
                 for name, l1, l2 in got:
                     try:
                         norad = int(l1[2:7])
-                    except Exception:
+                    except (TypeError, ValueError):
                         continue
                     s = core.Sat(norad, name.strip(), 145.800, "未知", "")
                     s.tle = (name, l1, l2)
@@ -1904,73 +2014,61 @@ class Tool(QMainWindow):
                     got_one = self._tle_for(norad)
                     if not got_one:
                         continue
-                    name, l1, l2 = got_one
                     s = core.Sat(norad, sat_freq.EXTRA[norad], 145.800, "未知", "")
-                    s.tle = (name, l1, l2)
+                    s.tle = tuple(got_one)
                     sat_freq.fill_extra(s)
                     sats.append(s)
+                if not sats:
+                    raise ValueError(tr("星历更新失败"))
                 sats = merge_cached(sats, self._tle_cache())
-                self.tle_at = time.time()
-                self.tle_offline = False
                 self._bridge.sats_loaded.emit(sats, None)
             except Exception as e:
-                sats = []
-                stamps = []
-                for norad_s, v in self._tle_cache().items():
-                    try:
-                        norad = int(norad_s)
-                        name, l1, l2 = v[0], v[1], v[2]
-                        nm = sat_freq.EXTRA.get(norad) or name
-                        st = core.Sat(norad, nm, 145.800, "未知", "")
-                        st.tle = (name, l1, l2)
-                        if norad in sat_freq.EXTRA:
-                            sat_freq.fill_extra(st)
-                        else:
-                            sat_freq.fill(st)
-                        sats.append(st)
-                        stamps.append(tle_stamp(v))
-                    except Exception:
-                        continue
-                if sats:
-                    stamps = [s for s in stamps if s]
-                    self.tle_at = min(stamps) if stamps else cache_file_time()
-                    self.tle_offline = True
-                    self.tle_err = str(e)
-                    self._bridge.sats_loaded.emit(sats, None)
-                else:
-                    self._bridge.sats_loaded.emit(None, str(e))
+                self._bridge.sats_loaded.emit(None, str(e))
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _on_cached_sats(self, sats, stamp):
+        self.tle_at = stamp
+        self.tle_from_cache = True
+        self.set_sats(sats, True)
+
     def _on_sats_loaded(self, sats, err):
+        self._tle_loading = False
         self.tle_spinner.stop()
-        self.btn_tle.setEnabled(True)
+        self.btn_tle.setEnabled(not self.busy)
         self.btn_tle.setText(tr("更新 TLE"))
+        self.tle_offline = sats is None
+        self.tle_err = err or ""
         if sats is None:
-            self.lbl_count.setText(tr("取失败"))
-            self.lbl_tle.setText(tr("星历更新失败"))
-            self.lbl_tle.setStyleSheet("color: #F87171; font-size: 12px;")
-            self._set_status(tr("卫星表失败：{err}").format(err=err or ""), "error")
+            if self.sats:
+                self._render_tle_line()
+            else:
+                self.lbl_count.setText(tr("取失败"))
+                self.lbl_tle.setText(tr("星历更新失败"))
+                self.lbl_tle.setStyleSheet("color: #F87171; font-size: 12px;")
+                self._set_status(tr("卫星表失败：{err}").format(err=self.tle_err), "error")
             return
-        self.set_sats(sats, not self.tle_offline)
+        self.tle_from_cache = False
+        self.tle_at = time.time()
+        self.set_sats(sats, True)
 
     def _auto_refresh_tle(self):
         if (not self.busy) and (time.time() - getattr(self, "tle_at", 0.0) >= 600):
             self.load_group(force=True)
 
+    @property
+    def _list(self):
+        return self.sat_model.items
+
     def compute_next(self, redraw=True):
-        try:
-            self._ground()
-        except (TypeError, ValueError):
-            self.nextp = {}
-            self.station_unset = True
-            self._render_count()
-            if redraw:
-                self.fill_list()
-            return
-        self.station_unset = False
+        self._cancel_next_passes()
         self.nextp = {}
         self.np_err = []
+        try:
+            self._ground()
+            self.station_unset = False
+        except (TypeError, ValueError):
+            self.station_unset = True
         if redraw:
             self.fill_list()
 
@@ -1978,45 +2076,70 @@ class Tool(QMainWindow):
         return core.Ground(float(self.cfg.get("lat", "")),
                            float(self.cfg.get("lon", "")))
 
-    def _fill_nextp(self, items):
-        if self.station_unset:
+    def _cancel_next_passes(self):
+        self._next_timer.stop()
+        if self._next_job is not None:
+            self._next_job.set()
+            self._next_job = None
+
+    def _start_next_passes(self):
+        """Run only for the latest query and station. Never block a list click."""
+        missing = [s for s in self._list if s.norad not in self.nextp]
+        if self.station_unset or not missing:
             return
-        try:
-            g = self._ground()
-        except (TypeError, ValueError):
+        ground = self._ground()
+        job = self._next_job = threading.Event()
+
+        def work():
+            batch = []
+            for sat in missing:
+                if job.is_set():
+                    return
+                result, error = None, None
+                try:
+                    sr = Satrec.twoline2rv(sat.tle[1], sat.tle[2])
+                    result = core.next_pass_fast(sr, ground, min_el=0.0, horizon_h=48.0)
+                except Exception as exc:
+                    error = repr(exc)
+                batch.append((sat.norad, result, error))
+                if len(batch) == 64:
+                    self._bridge.next_ready.emit(job, batch, False)
+                    batch = []
+            self._bridge.next_ready.emit(job, batch, True)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_next_ready(self, job, batch, last):
+        if job is not self._next_job:
             return
-        for s in items:
-            if s.norad in self.nextp:
-                continue
-            tle = getattr(s, "tle", None)
-            if not tle:
-                self.np_err.append((s.norad, "no tle"))
-                continue
-            try:
-                sr = Satrec.twoline2rv(tle[1], tle[2])
-                r = core.next_pass_fast(sr, g, min_el=0.0, horizon_h=48.0)
-            except Exception as e:
-                self.np_err.append((s.norad, repr(e)))
-                continue
-            if r:
-                self.nextp[s.norad] = r
-            else:
-                self.np_err.append((s.norad, "no pass"))
+        for number, result, error in batch:
+            # Cache a negative result too. Some satellites never rise here.
+            self.nextp[number] = result
+            if error:
+                self.np_err.append((number, error))
+        if last:
+            self._next_job = None
+            self._display_satellites(list(self._list))
+        else:
+            self.sat_table.viewport().update()
 
     def set_sats(self, sats, ok):
         self.group_ok = ok
         self.sats = sats
         self.by_norad = {s.norad: s for s in sats}
-        self.nextp = {}
-        self._render_count()
-        self.btn_tle.setEnabled(True)
+        self._search_index = [(s, name_keys(s), str(s.norad)) for s in sats]
         self._render_tle_line()
         self.compute_next(redraw=False)
-        self.fill_list()
-        want = self.cfg.get("norad", 25544)
+        want = self.sat.norad if self.sat else self.cfg.get("norad", 25544)
         target = self.by_norad.get(want) or (sats[0] if sats else None)
         if target:
-            self.select_sat(target)
+            if (self.sat and self.sat.norad == target.norad
+                    and self.sat.name == target.name and self.sat.tle == target.tle):
+                # An unchanged refresh must not wipe checked passes or edits.
+                self.sat = target
+            else:
+                self.select_sat(target)
+        self.fill_list()
 
     def set_sort(self, key):
         self.list_sort = key
@@ -2063,65 +2186,71 @@ class Tool(QMainWindow):
         return ("★" if s.norad in fav else " ") + base
 
     def fill_list(self):
-        q = self.e_search.text().strip()
-        fav = set(self.cfg.get("fav", []))
-        tz = self.cur_tz()
-        if q:
-            items = [s for s in self.sats if sat_match(s, q)]
+        self._cancel_next_passes()
+        words = _search_words(self.e_search.text())
+        if words:
+            items = [s for s, keys, number in self._search_index if _matches(keys, number, words)]
         else:
             am = self._amateur_norads()
             items = [s for s in self.sats if s.norad in am]
-        self._fill_nextp(items)
-        key = self.list_sort
-        if key == "time":
+        self._display_satellites(items)
+        if not self.station_unset and any(s.norad not in self.nextp for s in items):
+            self._next_timer.start(120)
+
+    def _display_satellites(self, items):
+        fav = set(self.cfg.get("fav", []))
+        if self.list_sort == "time":
             items.sort(key=lambda s: (s.norad not in fav, self._grade(s), self._next_key(s)))
-        elif key == "elev":
+        elif self.list_sort == "elev":
             items.sort(key=lambda s: (s.norad not in fav, self._grade(s), -(
-                self.nextp.get(s.norad)[1] if self.nextp.get(s.norad) else -1)))
+                self.nextp[s.norad][1] if self.nextp.get(s.norad) else -1)))
         else:
             items.sort(key=lambda s: (s.norad not in fav, self._grade(s), s.name))
 
-        self._list = items
-        self.sat_table.blockSignals(True)
-        self.sat_table.setRowCount(len(items))
-        sel_row = -1
-        for row, s in enumerate(items):
-            lbl = self._label(s, fav)
-            it0 = QTableWidgetItem(lbl)
-            np_ = self.nextp.get(s.norad)
-            if np_:
-                t_loc = local(np_[0], tz)
-                nxt = f"{t_loc.strftime('%H:%M')} {np_[1]:.0f}°"
+        query = self.e_search.text().strip()
+        if query.isdecimal():
+            items.sort(key=lambda s: str(s.norad) != query)
+
+        # Row numbers change on every search. Only the opened NORAD may stay
+        # selected. A recycled selection suppresses Qt's next selectionChanged.
+        view = self.sat_table
+        selected = self.sat.norad if self.sat else None
+        row = next((i for i, s in enumerate(items) if s.norad == selected), -1)
+        with QSignalBlocker(view.selectionModel()):
+            view.selectionModel().clear()
+            self.sat_model.replace(items, fav, self.cur_tz())
+            if row >= 0:
+                view.setCurrentIndex(self.sat_model.index(row))
             else:
-                nxt = "—"
-            it1 = QTableWidgetItem(nxt)
-            it1.setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            if s.norad in fav:
-                it0.setForeground(QColor("#FBBF24"))
-            elif not getattr(s, "known", False):
-                it0.setForeground(QColor("#64748B"))
-            if np_ and np_[1] >= 60:
-                it1.setForeground(QColor("#F59E0B"))
-            elif np_ and np_[1] >= self.low_el:
-                it1.setForeground(QColor("#38BDF8"))
-            else:
-                it1.setForeground(QColor("#64748B"))
-            self.sat_table.setItem(row, 0, it0)
-            self.sat_table.setItem(row, 1, it1)
-            self.sat_table.setRowHeight(row, 28)
-            if self.sat and s.norad == self.sat.norad:
-                sel_row = row
-        if sel_row >= 0:
-            self.sat_table.selectRow(sel_row)
-        self.sat_table.blockSignals(False)
+                view.scrollToTop()
+        empty = bool(query and not items)
+        view.setVisible(not empty)
+        self.sat_empty.setVisible(empty)
+        self._render_count()
+
+    def _focus_search(self):
+        self.e_search.setFocus()
+        self.e_search.selectAll()
+
+    def _open_search_result(self):
+        if self._list:
+            self.sat_table.setCurrentIndex(self.sat_model.index(0))
+            self.sat_table.setFocus()
 
     def on_pick(self):
         rows = self.sat_table.selectionModel().selectedRows()
         if not rows:
             return
         idx = rows[0].row()
-        if 0 <= idx < len(self._list):
+        if 0 <= idx < len(self._list) and self.sat is not self._list[idx]:
             self.select_sat(self._list[idx])
+
+    def _render_favourite(self):
+        active = bool(self.sat and self.sat.norad in self.cfg.get("fav", []))
+        self.btn_fav.setText(tr("★ 已收藏") if active else tr("☆ 收藏"))
+        self.btn_fav.setProperty("favourite", active)
+        self.btn_fav.style().unpolish(self.btn_fav)
+        self.btn_fav.style().polish(self.btn_fav)
 
     def toggle_fav(self):
         if not self.sat:
@@ -2132,6 +2261,7 @@ class Tool(QMainWindow):
         else:
             fav.append(self.sat.norad)
         self.cfg["fav"] = fav
+        self._render_favourite()
         self.save_cfg()
         self.fill_list()
 
@@ -2140,13 +2270,20 @@ class Tool(QMainWindow):
         if os.path.exists(p):
             pm = QPixmap(p)
             if not pm.isNull():
-                self.lbl_pic.setPixmap(pm.scaled(86, 86, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                self.lbl_pic.setPixmap(pm.scaled(76, 76, Qt.KeepAspectRatio, Qt.SmoothTransformation))
                 return
-        self.lbl_pic.setPixmap(QPixmap())
-        self.lbl_pic.setText(f"SAT\n{norad}")
+        self.lbl_pic.setPixmap(satellite_icon(50, self.devicePixelRatioF()))
 
     def select_sat(self, s):
+        same_sat = self.sat is not None and self.sat.norad == s.norad
+        old_channels = self._trs()
+        old_index = self.cb_trans.currentIndex()
+        custom = same_sat and old_index == len(old_channels)
+        previous = None
+        if same_sat and 0 <= old_index < len(old_channels):
+            previous = match_transponder(s, old_channels[old_index].name)
         self.sat = s
+        self._render_favourite()
         self.cfg["norad"] = s.norad
         self.save_cfg()
 
@@ -2154,17 +2291,18 @@ class Tool(QMainWindow):
         self.lbl_norad.setText(f"NORAD {s.norad}")
         self._set_sat_picture(s.norad)
 
-        trs = list(getattr(s, "transponders", []) or [])
-        self.cb_trans.blockSignals(True)
-        self.cb_trans.clear()
-        self.cb_trans.addItems(self._trans_values())
-        self.cb_trans.setCurrentIndex(0)
-        self.cb_trans.blockSignals(False)
+        trs = self._trs()
+        channel = trs.index(previous) if previous else 0
+        with QSignalBlocker(self.cb_trans):
+            self.cb_trans.clear()
+            self.cb_trans.addItems(self._trans_values())
+            self.cb_trans.setCurrentIndex(len(trs) if custom else channel)
 
         self.custom_tr = None
-        self._last_trans_i = 0
-        self._show_custom(not trs)
-        self._fill_custom_defaults(0)
+        self._last_trans_i = channel
+        self._show_custom(custom or not trs)
+        if not custom:
+            self._fill_custom_defaults(channel)
         self._show_freq()
 
         extra = []
@@ -2181,7 +2319,6 @@ class Tool(QMainWindow):
             self.satrec = core.Satrec.twoline2rv(s.tle[1], s.tle[2])
         except Exception:
             self.satrec = None
-            return
         self.recalc()
 
     def _trs(self):
@@ -2369,31 +2506,32 @@ class Tool(QMainWindow):
             self.recalc()
 
     # --- pass calculation -------------------------------------------
-    def params(self):
+    def params(self, for_passes=False):
+        def invalid(key, level="error", **fields):
+            if for_passes:
+                self._pass_message(key, level, fields)
+            else:
+                self._set_status(tr(key).format(**fields), level)
+
         raw_lat = self.e_lat.text().strip()
         raw_lon = self.e_lon.text().strip()
         if not raw_lat or not raw_lon:
-            self._set_status(tr("先填经纬度（十进制度，如 31.2304 / 121.4737）"), "warn")
-            return None
+            return invalid("先填经纬度（十进制度，如 31.2304 / 121.4737）", "warn")
         try:
             lat = float(raw_lat)
             lon = float(raw_lon)
             days = int(float(self.e_days.text()))
             min_el = float(self.e_el.text())
             step = float(self.e_step.text())
-        except ValueError:
-            self._set_status(tr("经纬度/天数/仰角/间隔 填数字"), "error")
-            return None
+        except (ValueError, OverflowError):
+            return invalid("经纬度/天数/仰角/间隔 填数字")
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
-            self._set_status(tr("纬度 -90..90，经度 -180..180"), "error")
-            return None
+            return invalid("纬度 -90..90，经度 -180..180")
         min_step = core.DPH_STEP_MS_MIN / 1000.0
-        if step < min_step:
-            self._set_status(tr("间隔最小 {n} 秒").format(n=int(min_step)), "error")
-            return None
+        if not min_step <= step < float("inf"):
+            return invalid("间隔最小 {n} 秒", n=int(min_step))
         if not (1 <= days <= 10):
-            self._set_status(tr("天数 1..10"), "error")
-            return None
+            return invalid("天数 1..10")
         prev_ll = (self.cfg.get("lat"), self.cfg.get("lon"))
         self.cfg.update(lat=lat, lon=lon, days=days, min_el=min_el, step=step)
         self.save_cfg()
@@ -2402,9 +2540,21 @@ class Tool(QMainWindow):
         return lat, lon, days, min_el, step
 
     def recalc(self):
+        # Invalidate old work before any early return, including missing TLE,
+        # station or frequency. A checked pass must never migrate to a new sat.
+        self._recalc_gen += 1
+        gen = self._recalc_gen
+        self._pass_timer.stop()
+        self._pending_prediction = None
+        if self.only_checked:
+            self.only_checked = False
+            self._style_filter_chips()
+        self._pass_message("计算中…", "info")
+        self.show_passes([])
         if not self.satrec:
+            self._pass_message("星历不可用，请更新 TLE")
             return
-        p = self.params()
+        p = self.params(for_passes=True)
         if not p:
             return
         lat, lon, days, min_el, step = p
@@ -2413,18 +2563,18 @@ class Tool(QMainWindow):
         satrec_now = self.satrec
         tr_now = self.sel_trans()
         if tr_now is None and not sat_now.known:
-            self.show_passes([])
-            self._set_status(tr("先填下行频点"), "warn")
+            self._pass_message("先填下行频点")
             return
         freq = (tr_now.down_mhz if tr_now else sat_now.freq_mhz) * 1e6
-        self._recalc_gen += 1
-        gen = self._recalc_gen
-        self._set_status(tr("计算中…"), "info")
 
         def work():
-            ps = core.find_passes(satrec_now, gnd, freq, days=days,
-                                  min_el=min_el, step=step,
-                                  max_passes=core.DPH_PASS_MAX)
+            try:
+                ps = core.find_passes(satrec_now, gnd, freq, days=days,
+                                      min_el=min_el, step=step,
+                                      max_passes=core.DPH_PASS_MAX)
+            except Exception as exc:
+                self._bridge.passes_failed.emit(gen, str(exc))
+                return
             for one in ps:
                 one.name = sat_now.name[:16]
                 one.norad = sat_now.norad
@@ -2436,11 +2586,35 @@ class Tool(QMainWindow):
                     one.ctcss10 = tr_now.ctcss10
             self._bridge.passes_ready.emit(gen, ps)
 
-        threading.Thread(target=work, daemon=True).start()
+        # The card updates immediately. Wait for quick keyboard navigation to
+        # settle before launching the expensive multi-day prediction.
+        self._pending_prediction = work
+        self._pass_timer.start(75)
+
+    def _run_prediction(self):
+        if self._pending_prediction is None:
+            return
+        if self._pass_thread and self._pass_thread.is_alive():
+            self._pass_timer.start(35)
+            return
+        self._pass_thread = threading.Thread(target=self._pending_prediction, daemon=True)
+        self._pending_prediction = None
+        self._pass_thread.start()
+
+    def _pass_message(self, key, level="warn", fields=None):
+        self._pass_note = (key, level, fields)
+        text = tr(key).format(**(fields or {}))
+        self.pass_empty.setText(text)
+        self._set_status(text, level)
+
+    def _on_passes_failed(self, gen, error):
+        if gen == self._recalc_gen:
+            self._pass_message("过境计算失败：{err}", "error", {"err": error})
 
     def _on_passes_ready(self, gen, ps):
         if gen != self._recalc_gen:
             return
+        self._pass_note = None
         self._pass_tz = self._tz_hours()
         self.show_passes(ps)
 
@@ -2465,6 +2639,7 @@ class Tool(QMainWindow):
         else:
             self.inst_card.setVisible(True)
             self.vsplit.setSizes(self._saved_vsplit_sizes or [340, 210])
+        self.vsplit.setMinimumHeight(self.vsplit.minimumSizeHint().height())
         self.btn_toggle_inst.setProperty("active", showing)
         self.btn_toggle_inst.style().unpolish(self.btn_toggle_inst)
         self.btn_toggle_inst.style().polish(self.btn_toggle_inst)
@@ -2505,6 +2680,7 @@ class Tool(QMainWindow):
         self.rows = ordered
         ids = {id(p) for p in ps}
         self.checked &= ids
+        self._render_checked()
 
         arrow = " ▼" if self.sort_rev else " ▲"
         sk = "time" if key == "time" else key
@@ -2526,7 +2702,7 @@ class Tool(QMainWindow):
             up, dn = local(p.aos, tz), local(p.los, tz)
             picked = id(p) in self.checked
             vals = [
-                "✓" if picked else "",
+                "",
                 up.strftime("%m-%d"),
                 up.strftime("%H:%M:%S"),
                 dn.strftime("%H:%M:%S"),
@@ -2537,8 +2713,8 @@ class Tool(QMainWindow):
             for c, v in enumerate(vals):
                 item = QTableWidgetItem(v)
                 item.setTextAlignment(Qt.AlignCenter)
-                if c == 0 and picked:
-                    item.setForeground(QColor("#34D399"))
+                if c == 0:
+                    self._mark_pass(item, picked)
                 elif p.max_el >= 60 and c == 5:
                     item.setForeground(QColor("#F59E0B"))
                 elif picked:
@@ -2547,16 +2723,29 @@ class Tool(QMainWindow):
             self.pass_table.setRowHeight(i, 28)
 
         hot = sum(1 for p in ps if p.max_el >= 60)
-        self._set_status(tr("{n} 个过境 · {hot} 个 60°+").format(n=len(ps), hot=hot), "info")
+        if not self._pass_note:
+            self._set_status(tr("{n} 个过境 · {hot} 个 60°+").format(n=len(ps), hot=hot), "info")
+        self.pass_empty.setVisible(not ordered)
         if ordered:
             self.pass_table.selectRow(0)
             self.pass_table.blockSignals(False)
             self.show_detail(ordered[0])
         else:
             self.pass_table.blockSignals(False)
+            if not self._pass_note:
+                self.pass_empty.setText(tr("当前筛选下没有过境，请调整筛选条件") if ps else
+                                        tr("暂无过境，请增加天数或降低最低仰角"))
             self.polar.set_pass(None)
             self.curve.set_pass(None)
             self.lbl_detail.setText("")
+
+    def _render_checked(self):
+        self.lbl_checked.setText(tr("已勾选 {n} 趟").format(n=len(self.checked)) if self.checked else "")
+
+    @staticmethod
+    def _mark_pass(item, picked):
+        item.setData(Qt.UserRole, picked)
+        item.setData(Qt.AccessibleTextRole, tr("已勾选") if picked else tr("未勾选"))
 
     def _on_pass_cell_click(self, row, col):
         if not (0 <= row < len(self.rows)):
@@ -2568,8 +2757,11 @@ class Tool(QMainWindow):
             else:
                 self.checked.add(id(p))
             picked = id(p) in self.checked
-            self.pass_table.item(row, 0).setText("✓" if picked else "")
-            self.pass_table.item(row, 0).setForeground(QColor("#34D399") if picked else QColor("#E6EDF3"))
+            if self.only_checked:
+                self.show_passes(self.passes)
+                return
+            self._render_checked()
+            self._mark_pass(self.pass_table.item(row, 0), picked)
         self.show_detail(p)
 
     def on_row(self):
@@ -2599,11 +2791,19 @@ class Tool(QMainWindow):
         sstv_txt = (f"{sstv_hz:.3f} MHz {self.sat.sstv or ''}".strip()
                     if sstv_hz > 0 else (self.sat.sstv or "—"))
 
+        # The three labels use the same colours as the polar plot.
+        events = (
+            (tr("升起"), "#49DBAF", up, p.aos_el, p.aos_az),
+            (tr("最高"), "#F9C66B", tc, p.max_el, p.tca_az),
+            (tr("落下"), "#FF878E", dn, p.los_el, p.los_az),
+        )
+        times = "".join(
+            f'<tr><td style="color:{color}">{event}</td><td>{when:%m-%d %H:%M:%S}</td>'
+            f'<td align="right">{tr("仰角")} {max(0.0, el):.1f}°</td>'
+            f'<td align="right">{tr("方位")} {az:.0f}°</td></tr>'
+            for event, color, when, el, az in events
+        )
         lines = [
-            f"{tr('升起')}  {tr('{t}   仰角 {el}°   方位 {az}°').format(t=up.strftime('%m-%d %H:%M:%S'), el=f'{max(0.0, p.aos_el):5.1f}', az=f'{p.aos_az:5.0f}')}",
-            f"{tr('最高')}  {tr('{t}   仰角 {el}°   方位 {az}°').format(t=tc.strftime('%m-%d %H:%M:%S'), el=f'{p.max_el:5.1f}', az=f'{p.tca_az:5.0f}')}",
-            f"{tr('落下')}  {tr('{t}   仰角 {el}°   方位 {az}°').format(t=dn.strftime('%m-%d %H:%M:%S'), el=f'{max(0.0, p.los_el):5.1f}', az=f'{p.los_az:5.0f}')}",
-            "",
             f"{tr('直线距离')}  {tr('{r} km   径向速度 {v} km/s').format(r=f'{p.tca_range:.0f}', v=f'{p.tca_rate:+.2f}')}",
             f"{tr('多普勒')}  {hi:+.0f} … {lo:+.0f} Hz   @ {freq / 1e6:.4f} MHz",
             f"{tr('收发')}  {tr('{m} {d} MHz ↓ / {u} MHz ↑{tone}').format(m=mode_txt, d=f'{down_mhz:.3f}', u=f'{up_mhz:.3f}', tone=(tr('  哑音 {t}').format(t=tone_txt) if tone_txt else ''))}",
@@ -2613,7 +2813,10 @@ class Tool(QMainWindow):
             vt = getattr(self.sat, "voice_tx_mhz", 0.0) or 0.0
             lines.append(f"{tr('语音')}  {tr('{v} MHz ↓ / {u} MHz ↑（欧洲上行 145.200）   直通，不走中继').format(v=f'{vr:.3f}', u=f'{vt:.3f}')}")
         lines.append(f"SSTV  {tr('{s}（只收）   APRS {a}').format(s=sstv_txt, a=f'{self.sat.aprs or "—"}{" MHz" if self.sat.aprs else ""}')}")
-        self.lbl_detail.setText("\n".join(lines))
+        self.lbl_detail.setText(
+            '<table width="100%" cellpadding="0" cellspacing="2">' + times + '</table>'
+            + '<br>'.join(escape(line) for line in lines)
+        )
 
     # --- write queue -------------------------------------------------
     def _all_sats(self):
@@ -2662,14 +2865,18 @@ class Tool(QMainWindow):
         self.queue_update()
 
     def queue_update(self):
+        self.btn_qadd.setText(tr("＋ 待写") + (f" ({len(self.queue)})" if self.queue else ""))
         if not self.queue:
+            self.btn_qadd.setToolTip("")
             self._set_status("", "info")
             return
         names = {}
         for p in self.queue:
             names[getattr(p, "name", "SAT")] = names.get(getattr(p, "name", "SAT"), 0) + 1
         parts = " ".join(f"{k}×{v}" for k, v in names.items())
-        self._set_status(tr("待写 {n} 段：{parts}").format(n=len(self.queue), parts=parts), "info")
+        summary = tr("待写 {n} 段：{parts}").format(n=len(self.queue), parts=parts)
+        self.btn_qadd.setToolTip(summary)
+        self._set_status(summary, "info")
 
     # --- write ------------------------------------------------------
     def write_radio(self):
@@ -2817,7 +3024,7 @@ class Tool(QMainWindow):
         for q in sel[:12]:
             heads.append(tr("写入：{name} · {f} MHz · {t} · {h}（10 Hz 单位）").format(
                 name=str(getattr(q, 'name', 'SAT')).strip(),
-                f=f"{q.freq10 / 1e6:.4f}",
+                f=f"{q.freq10 * 10 / 1e6:.4f}",
                 t=getattr(q, 'trans_name', '') or '—',
                 h=f"{q.freq10:,}"))
         if len(sel) > 12:

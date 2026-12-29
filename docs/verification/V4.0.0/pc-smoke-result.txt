@@ -1,0 +1,1 @@
+EXE startup OK; version=4.0.0; alive_after_seconds=12; traceback=false

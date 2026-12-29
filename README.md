@@ -1,4 +1,4 @@
-# 多普勒（SimpleDoppler）· 离线多普勒固件 + PC 工具 + 安卓 App
+# SimpleDoppler 4.0 · 离线追频固件与 PC 工具
 
 > **给谁看**：想装来用、或想改代码的人。**解决什么**：装哪个文件、三端各自怎么跑、出问题先查什么。
 > **怎么用**：只想用 → 看「装哪个」+「三端入口」；要改代码 → 先读 [HANDOFF.md](HANDOFF.md)。
@@ -7,7 +7,7 @@
 
 业余卫星过境只有几分钟，多普勒频移会把 FM 话音从清楚拖成噪声。常见做法是用电脑/蓝牙实时喂频率给电台，
 本机实测会压灵敏度。本项目把计算**提前**：过境前在 PC 或手机里算好整趟频偏，写成表写进电台外部 flash，
-电台每 10 ms 一拍自己改频——通联时不用接电脑、不用蓝牙，也不碰静噪和音频通路。
+电台按系统时钟推进过境并定期追频——通联时不用接电脑、不用蓝牙，也不碰静噪和音频通路。
 
 - 固件基座：F4HWN v7.0.0 **Fusion**（多系统槽位），DOPPLER 页加在其上；另有一条 6.3 线固件供老用户。
 - 表区：`0x1BA000..0x1CA000`（64 KiB），格式 v6（8 B/样点，含方位角），串口 proto 7。
@@ -18,17 +18,17 @@
 
 ## 装哪个
 
-到 [`artifacts/`](artifacts/) 取，文件名不带日期的那份就是「当前该刷/该装的」。**大小按当前文件实测**：
+当前版本下载见 [GitHub Release 4.0.0](https://github.com/lizhi913/SimpleDoppler-UV-K1-K5V3-doppler-firmware/releases/tag/V4.0.0)；本地发布清单在 [artifacts/发布-V4.0.0](artifacts/发布-V4.0.0/)，完整变更见 [4.0 更新公告](docs/更新公告-V4.0.0.md)。
 
-| 文件 | 大小 | 装在哪 / 注意 |
-|---|---|---|
-| `f4hwn.fusion.image.bin` + `f4hwn.fusion.assets.bin` | 119,344 B + 9,190 B | 7.0 线固件镜像 + 资源包（V3.0.0，COM7 真机 12 帧实测闭环）。**必须成对写进同一个槽**，只烧 image 会黑屏（字模在资源包里）；完整发布包见 [`artifacts/发布-V3.0.0/`](artifacts/发布-V3.0.0/) |
-| `f4hwn.sstv.doppler.bin` | 107,592 B | 6.3 线最后一个交付镜像（单文件，不需 assets）。老机器/老习惯用这条 |
-| `SimpleDoppler.exe` | 63,315,196 B | Windows PC 工具 V3.0.0（PySide6 现代暗色仪表 UI，含极坐标天穹图与多普勒曲线），双击即用，不装 Python 也能跑 |
-| `SimpleDoppler-2.1.2.apk` | 11,976,314 B | 安卓发版包（release，versionName 2.1.2）。装手机用这个 |
-| `F4HWN-Doppler.apk` | 18,563,136 B | 安卓 debug 包，仅供调试；正式用上面那个 |
+| 文件 | 大小 | 用途 |
+|---|---:|---|
+| SimpleDoppler.exe | 63,120,947 B | Windows PC 工具，双击运行 |
+| SimpleDoppler-4.0.0-firmware-full.bin | 128,886 B | 支持 FWA1/FWAT 格式工具使用的固件与资源合并包 |
+| SimpleDoppler-4.0.0-firmware-image.bin | 119,680 B | 多系统槽位镜像，必须与同批 assets 成对 |
+| SimpleDoppler-4.0.0-firmware-assets.bin | 9,190 B | 同批资源包 |
 
-固件写入用 PC 工具或 App 的写表/烧录功能；**槽 0 是主系统，永远不要写**。写表前建议先读回旧表备份。
+保留槽 0 主系统，选择非当前运行槽。写表前建议读回原表备份。校验和、测试结果及限制见 [MANIFEST](artifacts/发布-V4.0.0/MANIFEST.md)。
+旧版固件、PC 和安卓包保留在 [发布索引](artifacts/README.md)，文件不代表当前 4.0。
 
 ## 三端入口
 
@@ -43,9 +43,9 @@ cd firmware && cmake --fresh --preset Fusion && cmake --build --preset Fusion -j
 
 ### PC 工具（`pctool/`）
 
-- 用户：直接跑 `artifacts/SimpleDoppler.exe`。
+- 用户：下载 [SimpleDoppler.exe](https://github.com/lizhi913/SimpleDoppler-UV-K1-K5V3-doppler-firmware/releases/download/V4.0.0/SimpleDoppler.exe)，或下载 [PC 工具与公告压缩包](https://github.com/lizhi913/SimpleDoppler-UV-K1-K5V3-doppler-firmware/releases/download/V4.0.0/SimpleDoppler-4.0.0-PC.zip)。
 - 开发：`python pctool/app/doppler_tool.py`；打包命令在 HANDOFF 第 3 节。
-- 回归：`bash pctool/verify/verify_all.sh --fast`（14 层，当前 OK 11 / 告警 2 / 跳过 1）。
+- 回归：`bash pctool/verify/verify_all.sh --fast`（14 层，11 层通过 / 2 层告警 / 1 层跳过；第 12 层含 13 项选星交互检查）。
 - 版面：`pctool/scripts/打开排版器.bat` → 导出 JSON → `gen_layout.py` 同时写固件与 App。
 
 ### 安卓 App（`app/`，子仓库）

@@ -1,33 +1,47 @@
 # 宿主端假电台（tests/sim）
 
-把 `固件源码/uvk1-v6.3.0/App/app/doppler.c` **原样**编到 PC 上跑：硬件全部打桩成
+把 `firmware/App/app/doppler.c` **原样**编到 PC 上跑：硬件全部打桩成
 事件记录器，虚拟时钟把整趟过境压缩到毫秒级，断言口径只有一条 —— **芯片被写成了什么**。
 
 看屏幕字符串不算通过条件。屏幕永远是对的，芯片才是错的（交接-26 的三条 P0 全是这样）。
+
+## 4.0 验证入口（2026-12-29）
+
+当前基座是 F4HWN Fusion 7.0。从仓库根运行：
+
+```bash
+bash firmware/tests/sim/build.sh all
+python firmware/tests/sim/tx_integration/verify_tx.py
+bash firmware/tests/sim/negctl_all.sh
+```
+
+本轮结果：271 项仿真通过、1 项跳过；发射准入集成检查 31 项通过；反向验证红 20 + 静态红 2、弃用 5、失败 0。
+详细结果见 [4.0 验证记录](../../../docs/验证记录-V4.0.0.md)。[发射集成检查说明](tx_integration/README.md)。
+下方旧场景示例保留用于理解事件流，完整场景以 build.sh all 为准。
 
 ## 一条命令
 
 ```bash
 # 从仓库根（多普勒/）跑：
-bash tests/sim/build.sh            # = m0，装表
-bash tests/sim/build.sh s1         # 预听页 PTT 松手（交接-26 ①）
-bash tests/sim/build.sh s2         # 就绪页 PTT 松手（交接-26 ②）
-bash tests/sim/build.sh s3         # 进页顶功率、退页还原（交接-26 ③）
-bash tests/sim/build.sh s4         # 正面用例：整趟 600 s 过境 + 中途 PTT 30 s
-bash tests/sim/build.sh s5         # 侧键一起发（E6/E7）
-bash tests/sim/build.sh s6         # 纯接收星上侧键二（E8）
-bash tests/sim/build.sh s7         # ▲▼ 改步进（E5/方向/钳位）
-bash tests/sim/build.sh s8         # 预听·尾音页 TX 频率（E4）
-bash tests/sim/build.sh s9         # 校准页写 ppm + 断电回读（B4/CRC）
-bash tests/sim/build.sh s10        # 音调键控：亚音必须早于 PA 落地（TONE-KEYUP）
-bash tests/sim/build.sh s11        # 长按 M 武装：到点自己进 RUN；武装不了必须双响拒绝（AUTO-ARM）
-bash tests/sim/build.sh all        # 两个静态守卫 + s1..s11 全跑（s11 会把时钟置真，必须排最后）
-bash tests/sim/build.sh script 脚本 [表]     # 逐行跑按键脚本，只打事件流（按键名必须写 KEY_0…KEY_9）
-bash tests/sim/negctl.sh 1..20     # 阳性对照：在副本上破坏一条修复，场景应变红（19/20 守 AUTO-ARM）
+bash firmware/tests/sim/build.sh            # = m0，装表
+bash firmware/tests/sim/build.sh s1         # 预听页 PTT 松手（交接-26 ①）
+bash firmware/tests/sim/build.sh s2         # 就绪页 PTT 松手（交接-26 ②）
+bash firmware/tests/sim/build.sh s3         # 进页顶功率、退页还原（交接-26 ③）
+bash firmware/tests/sim/build.sh s4         # 正面用例：整趟 600 s 过境 + 中途 PTT 30 s
+bash firmware/tests/sim/build.sh s5         # 侧键一起发（E6/E7）
+bash firmware/tests/sim/build.sh s6         # 纯接收星上侧键二（E8）
+bash firmware/tests/sim/build.sh s7         # ▲▼ 改步进（E5/方向/钳位）
+bash firmware/tests/sim/build.sh s8         # 预听·尾音页 TX 频率（E4）
+bash firmware/tests/sim/build.sh s9         # 校准页写 ppm + 断电回读（B4/CRC）
+bash firmware/tests/sim/build.sh s10        # 音调键控：亚音必须早于 PA 落地（TONE-KEYUP）
+bash firmware/tests/sim/build.sh s11        # 长按 M 武装：到点自己进 RUN；武装不了必须双响拒绝（AUTO-ARM）
+bash firmware/tests/sim/build.sh all        # 两个静态守卫 + s1..s11 全跑（s11 会把时钟置真，必须排最后）
+bash firmware/tests/sim/build.sh script 脚本 [表]     # 逐行跑按键脚本，只打事件流（按键名必须写 KEY_0…KEY_9）
+bash firmware/tests/sim/negctl.sh 1..20     # 阳性对照：在副本上破坏一条修复，场景应变红（19/20 守 AUTO-ARM）
 ```
 
 宿主 C 编译器用 `zig cc`（本机没有 gcc/clang/MSVC）。zig 路径先读 `/tmp/zigpath`，
-没有就用 `python -c "import ziglang"` 定位；也可 `ZIG=/path/to/zig bash tests/sim/build.sh`。
+没有就用 `python -c "import ziglang"` 定位；也可 `ZIG=/path/to/zig bash firmware/tests/sim/build.sh`。
 
 ## 目录
 
@@ -45,7 +59,7 @@ bash tests/sim/negctl.sh 1..20     # 阳性对照：在副本上破坏一条修�
 | `src/sim_main.c` | 场景运行器 + 按键脚本解释器 + 断言 |
 
 其余头文件（doppler.h / settings.h / radio.h / frequencies.h / misc.h / dcs.h …）全部
-用上游真头，`-I tests/sim/include` 只抢在 `-I App` 前面顶掉上面那 4 个。
+用上游真头，`-I firmware/tests/sim/include` 只抢在 `-I App` 前面顶掉上面那 4 个。
 
 **固件源码零改动**：6.3 回贴已经进基线，`git diff --stat -- firmware/App/app/doppler.c`
 现在输出为空。仿真只读它；`DOPPLER_SRC` 只作用在 `out/neg/` 那份副本上（阳性对照用）。

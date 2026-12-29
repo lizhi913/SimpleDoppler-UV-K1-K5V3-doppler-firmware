@@ -56,6 +56,7 @@ void sim_note(const char *fmt, ...);
 uint32_t sim_now10(void);
 uint32_t sim_now_ms(void);
 void     sim_clock_reset(void);
+void     sim_clock_set(uint32_t ticks);
 
 /* PTT 意图：由场景脚本置位/清除，决定 BK4819_SetFrequency 记成 TX 还是 RX。
  * 不能只看 gCurrentFunction —— 固件在 DPH_PttEvent 里先写频点后调
@@ -76,6 +77,8 @@ void            sim_flash_blank(void);
 bool            sim_flash_load(const char *path, uint32_t at_addr, uint32_t max_len);
 uint8_t        *sim_flash_ptr(void);
 const uint8_t  *sim_flash_const(void);
+extern uint32_t sim_sample_reads;    /* physical reads starting in the sample region */
+extern uint32_t sim_sample_read_end; /* exclusive end of the most recent one */
 
 /* ---------------- 芯片模型（最后一次写入的值） ---------------- */
 

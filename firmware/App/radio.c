@@ -21,6 +21,9 @@
     #include "app/app.h"
 #endif
 #include "app/dtmf.h"
+#ifdef ENABLE_FEAT_F4HWN_DOPPLER
+    #include "app/doppler.h"
+#endif
 #ifdef ENABLE_FEAT_F4HWN_RXTX_LOG
     #include "app/rxtx_log.h"
 #endif
@@ -1280,15 +1283,30 @@ void RADIO_PrepareTX(void)
     }
 
     RADIO_SelectCurrentVfo();
+    uint32_t tx_freq = gCurrentVfo->pTX->Frequency;
+#ifdef ENABLE_FEAT_F4HWN_DOPPLER
+    const uint32_t doppler_tx = DOPPLER_TxFrequency();
+    if (doppler_tx) {
+        /* Dual watch can be parked on the other channel. Validate the
+         * exact VFO and compensated frequency we will actually use. */
+        gCurrentVfo = gTxVfo;
+        tx_freq = doppler_tx;
+    }
+#endif
 
-    if(TX_freq_check(gCurrentVfo->pTX->Frequency) != 0
+    if(TX_freq_check(tx_freq) != 0
 #ifdef ENABLE_FEAT_F4HWN
         && gCurrentVfo->TX_LOCK == true
 #endif
     ){
         // TX frequency not allowed
         State = VFO_STATE_TX_DISABLE;
-        gVfoConfigureMode = VFO_CONFIGURE;
+#ifdef ENABLE_FEAT_F4HWN_DOPPLER
+        /* A rejected proposal never modified the underlying channel.
+         * Reloading it on key-up would replace the tracked downlink. */
+        if (!doppler_tx)
+#endif
+            gVfoConfigureMode = VFO_CONFIGURE;
     } else if (SerialConfigInProgress()) {
         // TX is disabled or config upload/download in progress
         State = VFO_STATE_TX_DISABLE;
@@ -1315,6 +1333,10 @@ void RADIO_PrepareTX(void)
 
     if (State != VFO_STATE_NORMAL) {
         // TX not allowed
+#ifdef ENABLE_FEAT_F4HWN_DOPPLER
+        if (doppler_tx)
+            RADIO_SelectCurrentVfo();
+#endif
         RADIO_SetVfoState(State);
 
 #ifdef ENABLE_TX1750
@@ -1329,6 +1351,10 @@ void RADIO_PrepareTX(void)
     }
 
     // TX is allowed
+#ifdef ENABLE_FEAT_F4HWN_DOPPLER
+    if (doppler_tx)
+        DOPPLER_ApplyTx(doppler_tx);
+#endif
 
 #ifdef ENABLE_DTMF_CALLING
     if (gDTMF_ReplyState == DTMF_REPLY_ANI)

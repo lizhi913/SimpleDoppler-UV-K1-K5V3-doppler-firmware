@@ -24,6 +24,7 @@
 
 #include "sim.h"
 #include "app/doppler.h"
+#include "app/generic.h"
 #include "driver/keyboard.h"
 #include "radio.h"
 #include "settings.h"
@@ -1164,13 +1165,10 @@ static void scenario_s6(const char *table)
     printf("# phase = %u (6=PRE)\n", (unsigned)DPH_PhaseGet());
     check(DPH_PhaseGet() == 6u, "进了预听页（DPH_PRE=6）");
 
-    /* 版面（操作员 11-02 定稿）：$Z 在第七页是 {7,0,2,113,22}，右对齐到
-     * x=113，最坏串 "T254.0" 6 字符 × 4 px = 24 px → 90..113；y=22 是像素行，
-     * tiny 高 6 → 22..27。同一行左边是 "TX $Y"（5..52）、"$Q"（68..75），
-     * 右边没有别的东西，所以 90..113 这一段只有 $Z 会点亮。 */
+    /* PRE 右端的 $Z 右对齐到 126,16。只取字模的五行，避开下方的信号值。 */
     sim_mark("按侧键二之前先画一帧");
     UI_DisplayDoppler();
-    z_pixels = count_pixels(90, 113, 22, 27);
+    z_pixels = count_pixels(102, 125, 16, 20);
     printf("# $Z 那一格的像素数 = %lu\n", (unsigned long)z_pixels);
 
     if (z_pixels == 0u)
@@ -1195,9 +1193,10 @@ static void scenario_s6(const char *table)
     /* 换过之后再画一帧：$Z 应当显示新值，而不是留在旧字上（差分 blit 只在
      * 变了才推，字符宽度不同时右对齐起点也会变）。 */
     UI_DisplayDoppler();
-    printf("# 换音后 $Z 像素数 = %lu\n",
-           (unsigned long)count_pixels(90, 113, 22, 27));
-    check(count_pixels(90, 113, 22, 27) > 0u, "换音之后 $Z 仍然有内容");
+    uint32_t after = count_pixels(102, 125, 16, 20);
+    printf("# 换音后 $Z 像素数 = %lu\n", (unsigned long)after);
+    check(after > 0u, "换音之后 $Z 仍然有内容");
+    check(after != z_pixels, "从 T-- 切到 T67.0 时 $Z 发生可见变化");
 
     /* Bug 4b（侧键二边沿锁，doppler.c:634-636 side2_down）不在本场景重复断：
      * s10 已经有更强的"连投十次只走一档"（eng-fw 2026-11-28 落地，见 s10 段），
@@ -1332,7 +1331,7 @@ static void scenario_s7(const char *table)
 
 /* 场景⑧（E4）：预听页/尾音页必须印出上行频点 $Y
  *
- * 版面里有证据：page 7/8 各多了一条 `{7/8,0,0,2,24,"TX $Y"}`（交接-28 E4）。
+ * 预听和尾音页的 TX 字段分别在 y=16 和 y=18。
  * 断言口径只能是"那一块像素是不是亮的"——固件没有屏幕字符串可查。 */
 static void scenario_s8(const char *table)
 {
@@ -1355,11 +1354,9 @@ static void scenario_s8(const char *table)
     key_hold(KEY_MENU, 600);
     check(DPH_PhaseGet() == 6u, "进了预听页");
 
-    /* {7,0,0,5,22,"TX $Y"}：x 从 5 起，最坏 "TX 145.99000" = 12 字符 × 4 px
-     * = 48 px → 5..52；y=22 是像素行，tiny 高 6 → 22..27。
-     * 同一行右边是 $Q（68..75）和右对齐 113 的 $Z（90..113），都够远。 */
+    /* 只看 TX 后的频率数字。行首的 TX 和下一行倒计时都不能让测试通过。 */
     UI_DisplayDoppler();
-    n_pre = count_pixels(5, 52, 22, 27);
+    n_pre = count_pixels(14, 49, 16, 20);
     printf("# 预听页 TX 那一格的像素数 = %lu\n", (unsigned long)n_pre);
     if (n_pre == 0u)
         fail("预听页看不到上行频点（E4：page 7 没有 TX $Y）");
@@ -1382,7 +1379,7 @@ static void scenario_s8(const char *table)
     dump_fb("05-done");
 
     UI_DisplayDoppler();
-    n_post = count_pixels(5, 52, 22, 27);
+    n_post = count_pixels(14, 49, 18, 22);
     printf("# 尾音页 TX 那一格的像素数 = %lu\n", (unsigned long)n_post);
     if (n_post == 0u)
         fail("尾音页看不到上行频点（E4：page 8 没有 TX $Y）");
@@ -2182,6 +2179,457 @@ static void scenario_s14(const char *table)
           "LOS 提示音后 AF 仍为 FM");
 }
 
+/* Keep each synthetic pass in the simulator's flash. The host does not
+ * calculate the expected TX frequency with the firmware's implementation. */
+static bool start_test_pass(const char *table, uint32_t down, uint32_t up,
+                            int16_t offset, bool v5)
+{
+    const sim_entry_t *src = prepare(table, OUTPUT_POWER_LOW1);
+    if (!src || src->pts < 2u) {
+        fail("需要至少两个样点的仿真表");
+        return false;
+    }
+    sim_entry_t e = *src;
+    e.freq10 = down;
+    e.up10 = up;
+    uint8_t *flash = sim_flash_ptr();
+    flash[DPH_BASE_ADDR + 4u] = v5 ? 5u : 6u;
+    flash[DPH_BASE_ADDR + 5u] = 1u;
+    memcpy(flash + DPH_BASE_ADDR + DPH_HDR_SIZE, &e, sizeof(e));
+    for (uint16_t i = 0; i < e.pts; ++i)
+        memcpy(flash + e.data_off + i * flash_pt_step(), &offset, sizeof(offset));
+    DOPPLER_SetClock(9802u, 0u);
+    DOPPLER_Start();
+    key_tap(KEY_MENU);
+    if (DPH_PhaseGet() != DPH_PHASE_RUN) {
+        fail("合成表无法进入 RUN");
+        return false;
+    }
+    return true;
+}
+
+static void exit_test_pass(void)
+{
+    for (int i = 0; i < 3 && DOPPLER_IsActive(); ++i)
+        key_tap(KEY_EXIT);
+}
+
+static void scenario_s15(const char *table)
+{
+    /* Frequencies in 10 Hz units. Samples are downlink shifts in Hz.
+     * Expected values are rounded only once, at the final 10 Hz boundary. */
+    static const struct {
+        uint32_t down, up;
+        int16_t off;
+        uint32_t expected;
+    } cases[] = {
+        {43780000, 14599000,  10000, 14598667},
+        {43780000, 14599000, -10000, 14599333},
+        {14599000, 43780000,   3200, 43779040},
+        {14599000, 43780000,  -3200, 43780960},
+        {14580000, 14599000,   3200, 14598680},
+        {14580000, 14580000,     -5, 14580001},
+        {14580000, 14580000,      5, 14579999},
+        {43500000, 14500000, -32768, 14501092},
+        {14500000, 43500000,  32767, 43490170},
+        {14599000, 43780000,      0, 43780000}
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        if (!start_test_pass(table, cases[i].down, cases[i].up, cases[i].off, i == 1))
+            return;
+        printf("# s15 down=%u up=%u offset=%d Hz\n", cases[i].down, cases[i].up, cases[i].off);
+        key_tap(KEY_2);  /* +500 Hz RIT affects RX only. */
+        const uint32_t rx = g_chip.freq10;
+        check_freq(rx, cases[i].down + hz2ten(cases[i].off + 500), "s15 下行微调后就近取整到 10 Hz");
+        ptt_down(100);
+        check_freq(g_chip.freq10, cases[i].expected, "s15 PTT 上行按载频比例反向补偿");
+        check_freq(gTxVfo->pTX->Frequency, cases[i].expected, "s15 发射 VFO 与芯片一致");
+        ptt_up(30);
+        check_freq(g_chip.freq10, rx, "s15 松手回到含微调的下行");
+        if (i == 0) {
+            sim_ptt_intent(true);
+            DOPPLER_KeySide1(true);
+            check_freq(g_chip.freq10, cases[i].expected, "s15 侧键一与 PTT 补偿一致");
+            DOPPLER_KeySide1(false);
+            sim_ptt_intent(false);
+        }
+        exit_test_pass();
+    }
+}
+
+static void scenario_s16(const char *table)
+{
+    for (int version = 5; version <= 6; version++) {
+        const uint32_t down = 43780000;
+        if (!start_test_pass(table, down, 14599000, 3000, version == 5))
+            return;
+        sim_entry_t e;
+        flash_entry(0, &e);
+        const uint32_t step = flash_pt_step();
+        sim_sample_reads = 0;
+        for (int i = 0; i < 20; i++) {
+            sim_run_ms(200);
+            UI_DisplayDoppler();
+        }
+        printf("# s16 v%d 20 frames / 4 s: %u sample reads\n", version, sim_sample_reads);
+        check(sim_sample_reads <= 1u, "s16 追频和刷新共用同一对样点");
+        check_freq(g_chip.freq10, down + 300, "s16 缓存命中时下行不变");
+
+        /* A table can be updated in place, including data at the same address. */
+        uint8_t pair[2 * DPH_PT_SIZE] = {0};
+        const int16_t replacement = -2000;
+        memcpy(pair, &replacement, 2);
+        memcpy(pair + step, &replacement, 2);
+        check(DPH_TableWrite(e.data_off, pair, (uint16_t)(2u * step)) == 0, "s16 就地写表");
+        key_tap(KEY_5);
+        check_freq(g_chip.freq10, down - 200, "s16 写表后不得使用旧样点");
+        check(DPH_TableErase(e.data_off) == 0, "s16 擦除样点扇区");
+        key_tap(KEY_5);
+        check_freq(g_chip.freq10, down, "s16 擦除后不得使用旧样点");
+
+        e.pts = 1;
+        e.data_off = DPH_REGION_END - step;
+        memcpy(sim_flash_ptr() + DPH_BASE_ADDR + DPH_HDR_SIZE, &e, sizeof(e));
+        memcpy(sim_flash_ptr() + e.data_off, &replacement, 2);
+        DOPPLER_ReloadTable();
+        key_tap(KEY_5);
+        UI_DisplayDoppler();
+        check_freq(g_chip.freq10, down - 200, "s16 重载同序号新表后读取末点");
+        check(sim_sample_read_end == DPH_REGION_END, "s16 末点只读一个样点，不越过表区");
+        exit_test_pass();
+    }
+}
+
+static void scenario_s17(const char *table)
+{
+    if (!prepare(table, OUTPUT_POWER_LOW1))
+        return;
+    VFO_Info_t *tx = gTxVfo;
+    VFO_Info_t *rx = &gEeprom.VfoInfo[1];
+    *rx = *tx;
+    rx->pRX = &rx->freq_config_RX;
+    rx->pTX = &rx->freq_config_TX;
+    rx->pRX->Frequency = 43850000u;
+    rx->OUTPUT_POWER = OUTPUT_POWER_LOW3;
+    gRxVfo = rx;
+    DOPPLER_SetClock(9802u, 0u);
+    DOPPLER_Start();
+    key_tap(KEY_3);
+    key_tap(KEY_6);
+    check(rx->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW &&
+          tx->CHANNEL_BANDWIDTH == BANDWIDTH_NARROW, "s17 页内切窄带");
+    gRxVfo = tx;  /* Dual watch may switch back to the TX VFO on PTT. */
+    key_tap(KEY_EXIT);
+    check(rx->CHANNEL_BANDWIDTH == BANDWIDTH_WIDE &&
+          tx->CHANNEL_BANDWIDTH == BANDWIDTH_WIDE, "s17 分离的收发 VFO 带宽分别恢复");
+    check(rx->OUTPUT_POWER == OUTPUT_POWER_LOW3 && tx->OUTPUT_POWER == OUTPUT_POWER_LOW1,
+          "s17 分离的收发 VFO 功率分别恢复");
+    check_freq(g_chip.freq10, 43850000u, "s17 退出恢复原接收 VFO 频率");
+    check_freq(tx->freq_config_RX.Frequency, 14580000u, "s17 TX 侧原接收频率不被覆盖");
+    check(g_chip.filter_bw == BANDWIDTH_WIDE, "s17 退出恢复芯片滤波器");
+
+    if (!prepare(table, OUTPUT_POWER_LOW1))
+        return;
+    tx = gTxVfo;
+    tx->FrequencyReverse = true;
+    tx->pTX = &tx->freq_config_RX;
+    tx->pRX = &tx->freq_config_TX;
+    const FREQ_Config_t initial_tx = *tx->pTX;
+    const FREQ_Config_t initial_rx = *tx->pRX;
+    DOPPLER_SetClock(9802u, 0u);
+    DOPPLER_Start();
+    key_tap(KEY_MENU);
+    ptt_down(100);
+    check_freq(tx->pTX->Frequency, g_chip.freq10, "s17 倒频状态下实际发射配置与芯片一致");
+    check_freq(tx->pRX->Frequency, initial_rx.Frequency, "s17 倒频状态下接收配置未被临时发射改写");
+    ptt_up(100);
+    exit_test_pass();
+    check(tx->pTX->Frequency == initial_tx.Frequency && tx->pTX->Code == initial_tx.Code &&
+          tx->pTX->CodeType == initial_tx.CodeType, "s17 倒频退出后恢复频率和亚音");
+    check_freq(g_chip.freq10, initial_rx.Frequency, "s17 倒频退出后硬件回到原接收频率");
+}
+
+static void scenario_s18(const char *table)
+{
+    const sim_entry_t *src = prepare(table, OUTPUT_POWER_LOW1);
+    if (!src) return;
+    static const uint32_t invalid[][2] = {
+        {999999u, 14599000u}, {1000000001u, 14599000u},
+        {43780000u, 999999u}, {43780000u, 1000000001u}
+    };
+    DOPPLER_SetClock(9802u, 0u);
+    uint8_t *flash = sim_flash_ptr();
+    flash[DPH_BASE_ADDR + 5u] = 1u;
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        sim_entry_t e = *src;
+        e.freq10 = invalid[i][0];
+        e.up10 = invalid[i][1];
+        memcpy(flash + DPH_BASE_ADDR + DPH_HDR_SIZE, &e, sizeof(e));
+        DOPPLER_Start();
+        key_tap(KEY_MENU);
+        check(DPH_PhaseGet() == DPH_PHASE_EMPTY, "s18 拒绝超出 PC 和手机表格式范围的频率");
+        exit_test_pass();
+    }
+    if (!start_test_pass(table, 1000000u, 0u, 100, false))
+        return;
+    const uint32_t pa = count_ev_a(EV_PA, 1);
+    ptt_down(50);
+    ptt_up(30);
+    check(count_ev_a(EV_PA, 1) == pa, "s18 最低合法下行、上行为零仍可收且禁发");
+    exit_test_pass();
+}
+
+static void scenario_s19(const char *table)
+{
+    const sim_entry_t *src = prepare(table, OUTPUT_POWER_LOW1);
+    if (!src) return;
+    sim_entry_t first = *src, second;
+    flash_entry(1, &second);
+    DOPPLER_SetClock(9802u, 0u);
+    DOPPLER_Start();
+    sim_sample_reads = 0;
+    for (int i = 0; i < 20; ++i)
+        UI_DisplayDoppler();
+    printf("# s19 READY 20 frames: %u sample reads\n", sim_sample_reads);
+    check(sim_sample_reads > 0 && sim_sample_reads <= 3, "s19 READY 频移范围只读取首中尾各一次");
+    key_hold(KEY_MENU, 600);
+    sim_sample_reads = 0;
+    for (int i = 0; i < 20; ++i)
+        UI_DisplayDoppler();
+    printf("# s19 PRE 20 frames: %u sample reads\n", sim_sample_reads);
+    check(sim_sample_reads <= 1, "s19 预听复用当前星的频移范围和首样点");
+    key_tap(KEY_EXIT);
+    key_tap(KEY_DOWN);
+    key_tap(KEY_MENU);
+    check_freq(g_chip.freq10, second.freq10 + hz2ten(flash_sample(&second, 0)),
+               "s19 切星后同样点序号读取新卫星数据");
+    exit_test_pass();
+
+    /* 65,535 ms samples with extrema exercise signed differences of 65,535.
+     * At 43,700 ms, quarter ticks used to lose two Hz on the falling edge. */
+    first.step_ms = 65535;
+    first.pts = 2;
+    first.dur_s = 132;
+    uint8_t *flash = sim_flash_ptr();
+    flash[DPH_BASE_ADDR + 5u] = 1u;
+    memcpy(flash + DPH_BASE_ADDR + DPH_HDR_SIZE, &first, sizeof(first));
+    for (int sign = -1; sign <= 1; sign += 2) {
+        const int16_t a = sign > 0 ? -32768 : 32767;
+        const int16_t b = sign > 0 ? 32767 : -32768;
+        memcpy(flash + first.data_off, &a, 2);
+        memcpy(flash + first.data_off + flash_pt_step(), &b, 2);
+        DOPPLER_SetClock(9802u, 0u);
+        DOPPLER_Start();
+        key_tap(KEY_MENU);  /* t=30 ms */
+        sim_run_ms(43670);
+        /* A RIT reset forces a tune at precisely t=43700 ms. */
+        key_tap(KEY_5);
+        check_freq(g_chip.freq10, first.freq10 + hz2ten(a + sign * 43700),
+                   "s19 大步长跨零插值与独立期望一致");
+        sim_run_ms(21770);
+        key_tap(KEY_5);     /* t=65530 ms, 5 ms before the second point */
+        check_freq(g_chip.freq10, first.freq10 + hz2ten(b - sign * 5),
+                   "s19 末样点前 5 ms 不提前跳到末值");
+        key_tap(KEY_5);
+        check_freq(g_chip.freq10, first.freq10 + hz2ten(b), "s19 超出末点后只用末值");
+        exit_test_pass();
+    }
+}
+
+/* The scheduler IRQ keeps running outside DISPLAY_DOPPLER and during
+ * foreground stalls. No private firmware counters are used as an oracle. */
+static void scenario_s20(const char *table)
+{
+    const sim_entry_t *src = prepare(table, OUTPUT_POWER_LOW1);
+    if (!src) { fail("s20 需要仿真表"); return; }
+    sim_entry_t a = *src, b;
+    flash_entry(1, &b);
+    uint8_t *flash = sim_flash_ptr();
+    for (int i = 0; i < 3; ++i) {
+        int16_t hz = (int16_t)(5000 * i);
+        memcpy(flash + a.data_off + i * flash_pt_step(), &hz, sizeof(hz));
+    }
+    /* AOS = day 9802 at 00:00:10. Re-enter at +2.24s, then dispatch once. */
+    DOPPLER_SetClock(9801u, 86398u);
+    sim_idle_ms(14240);
+    DOPPLER_Start();
+    sim_run_ms(10);
+    check(DPH_PhaseGet() == DPH_PHASE_RUN, "s20 离页跨午夜后自动追踪进行中的过境");
+    check_freq(g_chip.freq10, a.freq10 + 225u, "s20 进页按 AOS + 2.25 秒插值");
+    sim_idle_ms(2740);
+    sim_run_ms(10);
+    check_freq(g_chip.freq10, a.freq10 + 500u, "s20 阻塞后首拍追到 5 秒，未重复累计");
+    sim_idle_ms(594990);
+    sim_run_ms(10);
+    check(DPH_PhaseGet() == DPH_PHASE_POST, "s20 恢复调度时按实际时间进入过境后监听");
+    sim_idle_ms(299980);
+    sim_run_ms(10);
+    check(DPH_PhaseGet() == DPH_PHASE_POST, "s20 停留不足五分钟仍在过境后监听");
+    sim_run_ms(10);
+    check(DPH_PhaseGet() == DPH_PHASE_READY, "s20 过境后满五分钟回就绪");
+    exit_test_pass();
+
+    /* With the page closed, skip the entire first pass. Select B before
+     * the first tick rather than briefly tuning A or waiting for a key. */
+    b.flags = a.flags;
+    b.aos_min = 310u;
+    memcpy(flash + DPH_BASE_ADDR + DPH_HDR_SIZE + sizeof(a), &b, sizeof(b));
+    DOPPLER_SetClock(9802u, 0u);
+    DOPPLER_Start();
+    key_tap(KEY_EXIT);
+    sim_idle_ms(619930);
+    DOPPLER_Start();
+    check_freq(g_chip.freq10, b.freq10, "s20 重进先选下一趟，跳过离页时错过的过境");
+    check(DPH_PhaseGet() == DPH_PHASE_READY, "s20 距第二趟升起还有 10 ms 不早开跑");
+    sim_run_ms(10);
+    check(DPH_PhaseGet() == DPH_PHASE_RUN, "s20 第二趟升起时进入追踪");
+    exit_test_pass();
+
+    sim_clock_set(UINT32_MAX - 49u);
+    DOPPLER_SetClock(9802u, 9u);
+    sim_idle_ms(980);
+    DOPPLER_Start();
+    sim_run_ms(10);
+    check(DPH_PhaseGet() == DPH_PHASE_READY, "s20 系统计数器回绕不提前触发");
+    sim_run_ms(10);
+    check(DPH_PhaseGet() == DPH_PHASE_RUN, "s20 系统计数器回绕不丢时间");
+    exit_test_pass();
+}
+
+static void scenario_s21(const char *table)
+{
+    if (!start_test_pass(table, 43780000u, 14599000u, 0, false)) return;
+    uint32_t opens = count_ev_a(EV_AUDIO, 1);
+    ptt_down(500);
+    check(gCurrentFunction == FUNCTION_TRANSMIT && !g_chip.audio_path && !gEnableSpeaker &&
+          count_ev_a(EV_AUDIO, 1) == opens, "s21 按住 PTT 时没有重开扬声器");
+    ptt_up(0);
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "s21 松开 PTT 立即恢复强制监听");
+    opens = count_ev_a(EV_AUDIO, 1);
+    sim_ptt_intent(true);
+    DOPPLER_KeySide1(true);
+    sim_run_ms(250);
+    check(gCurrentFunction == FUNCTION_TRANSMIT && !g_chip.audio_path &&
+          count_ev_a(EV_AUDIO, 1) == opens, "s21 侧键一发射全程不重开扬声器");
+    sim_ptt_intent(false);
+    DOPPLER_KeySide1(false);
+    check(g_chip.audio_path && g_chip.af_mode == BK4819_AF_FM,
+          "s21 松开侧键一立即恢复强制监听");
+    /* A carrier from another path must also own the audio hardware. */
+    GENERIC_Key_PTT(true);
+    sim_run_ms(50);
+    check(!g_chip.audio_path, "s21 非多普勒按键触发的发射不被定时器开音");
+    GENERIC_Key_PTT(false);
+    sim_run_ms(10);
+    check(g_chip.audio_path, "s21 外部发射结束后恢复监听");
+    key_tap(KEY_7);
+    ptt_down(200);
+    ptt_up(50);
+    check(!g_chip.audio_path && !gEnableSpeaker, "s21 正常静噪模式下松手不强制开音");
+    exit_test_pass();
+}
+
+static void scenario_s22(const char *table)
+{
+    if (!start_test_pass(table, 43780000u, 14599000u, 10000, false)) return;
+    VFO_Info_t *tx = gTxVfo;
+    VFO_Info_t *watch = &gEeprom.VfoInfo[1];
+    *watch = *tx;
+    watch->pRX = &watch->freq_config_RX;
+    watch->pTX = &watch->freq_config_TX;
+    watch->pTX->Frequency = 43812500u;
+    watch->pTX->CodeType = CODE_TYPE_OFF;
+    gEeprom.DUAL_WATCH = DUAL_WATCH_CHAN_A;
+    gRxVfo = gCurrentVfo = watch;
+    uint32_t writes = count_kind(EV_TX_FREQ);
+    ptt_down(150);
+    check_freq(g_chip.freq10, 14598667u, "s22 双守候停在另一通道时仍使用已补偿的上行");
+    check(gCurrentVfo == tx && g_chip.ctcss10 == 744u,
+          "s22 最终功率和亚音来自设置过的发射通道");
+    check(count_kind(EV_TX_FREQ) == writes + 1u, "s22 单次起发只写一次芯片频率");
+    ptt_up(50);
+    check_freq(g_chip.freq10, 43781000u, "s22 松键回补偿后的下行");
+    check(watch->pTX->Frequency == 43812500u && watch->pTX->CodeType == CODE_TYPE_OFF,
+          "s22 被守候的另一通道频率和亚音保持原样");
+    gRxVfo = gCurrentVfo = tx;
+    gEeprom.DUAL_WATCH = DUAL_WATCH_OFF;
+    exit_test_pass();
+
+    const sim_entry_t *a = prepare(table, OUTPUT_POWER_LOW1);
+    if (!a) { fail("s22 需要仿真表"); return; }
+    gTxVfo->Modulation = MODULATION_AM;
+    DOPPLER_SetClock(9802u, 0u);
+    DOPPLER_Start();
+    key_tap(KEY_MENU);
+    uint32_t down = g_chip.freq10;
+    writes = count_kind(EV_TX_FREQ);
+    uint32_t pa = count_ev_a(EV_PA, 1);
+    ptt_down(100);
+    check(gCurrentFunction != FUNCTION_TRANSMIT && count_ev_a(EV_PA, 1) == pa,
+          "s22 保留电台自身的非 FM 禁发判断");
+    check(g_chip.freq10 == down && count_kind(EV_TX_FREQ) == writes,
+          "s22 电台拒绝发射时不提前切到上行");
+    sim_run_ms(15000);
+    check(g_chip.freq10 != down && g_chip.freq10 < a->freq10 && g_chip.audio_path,
+          "s22 拒发后按键未松也继续接收追频");
+    ptt_up(50);
+    sim_ptt_intent(true);
+    DOPPLER_KeySide1(true);
+    sim_run_ms(100);
+    check(!DOPPLER_Side1Held() && gCurrentFunction != FUNCTION_TRANSMIT,
+          "s22 侧键一被拒后不残留发射标记");
+    sim_ptt_intent(false);
+    DOPPLER_KeySide1(false);
+    gTxVfo->Modulation = MODULATION_FM;
+    ptt_down(100);
+    check(gCurrentFunction == FUNCTION_TRANSMIT && count_ev_a(EV_PA, 1) == pa + 1u,
+          "s22 恢复允许发射后新按键能正常起发");
+    ptt_up(50);
+    exit_test_pass();
+}
+
+static void scenario_s23(const char *table)
+{
+    if (!start_test_pass(table, 43780000u, 14599000u, 10000, false)) return;
+    gTxVfo->Modulation = MODULATION_AM;
+    const FREQ_Config_t saved = *gTxVfo->pTX;
+    const uint32_t tones = count_kind(EV_CTCSS);
+    const uint32_t power = count_kind(EV_POWER);
+    ptt_down(100);
+    check(gCurrentFunction != FUNCTION_TRANSMIT &&
+          gTxVfo->pTX->Frequency == saved.Frequency &&
+          gTxVfo->pTX->CodeType == saved.CodeType && gTxVfo->pTX->Code == saved.Code,
+          "s23 电台拒发后保留原发射频率和亚音配置");
+    check(count_kind(EV_CTCSS) == tones && count_kind(EV_POWER) == power,
+          "s23 电台拒发时不预写亚音或重算功率");
+    ptt_up(50);
+    gTxVfo->Modulation = MODULATION_FM;
+    gEeprom.REPEATER_TAIL_TONE_ELIMINATION = 2;
+    for (int side = 0; side < 2; ++side) {
+        if (side) {
+            sim_ptt_intent(true);
+            DOPPLER_KeySide1(true);
+            sim_run_ms(100);
+            sim_ptt_intent(false);
+            DOPPLER_KeySide1(false);
+        } else {
+            ptt_down(100);
+            ptt_up(0);
+        }
+        const uint32_t n = count_kind(EV_RX_FREQ);
+        sim_run_ms(200);
+        check(g_chip.freq10 == gRxVfo->pRX->Frequency && !g_chip.audio_path &&
+              count_kind(EV_RX_FREQ) == n,
+              "s23 尾音延时内不抢写接收频率或开扬声器");
+        sim_run_ms(10);
+        check(g_chip.freq10 == 43781000u && g_chip.audio_path &&
+              count_kind(EV_RX_FREQ) == n + 1u,
+              "s23 延时结束首拍恢复补偿下行和监听且只写一次");
+    }
+    exit_test_pass();
+}
+
 int main(int argc, char **argv)
 {
     const char *scn   = (argc > 1) ? argv[1] : "m0";
@@ -2271,6 +2719,42 @@ int main(int argc, char **argv)
     {
         scenario_s14(table);
     }
+    else if (strcmp(scn, "s15") == 0)
+    {
+        scenario_s15(table);
+    }
+    else if (strcmp(scn, "s16") == 0)
+    {
+        scenario_s16(table);
+    }
+    else if (strcmp(scn, "s17") == 0)
+    {
+        scenario_s17(table);
+    }
+    else if (strcmp(scn, "s18") == 0)
+    {
+        scenario_s18(table);
+    }
+    else if (strcmp(scn, "s19") == 0)
+    {
+        scenario_s19(table);
+    }
+    else if (strcmp(scn, "s20") == 0)
+    {
+        scenario_s20(table);
+    }
+    else if (strcmp(scn, "s21") == 0)
+    {
+        scenario_s21(table);
+    }
+    else if (strcmp(scn, "s22") == 0)
+    {
+        scenario_s22(table);
+    }
+    else if (strcmp(scn, "s23") == 0)
+    {
+        scenario_s23(table);
+    }
     else if (strcmp(scn, "all") == 0)
     {
         scenario_s1(table);
@@ -2300,6 +2784,25 @@ int main(int argc, char **argv)
         scenario_s11(table);      /* 会把 clk_valid 置真 */
         printf("\n");
         scenario_s14(table);      /* 静噪切换 + 提示音 AF 恢复回归 */
+        exit_test_pass();
+        printf("\n");
+        scenario_s15(table);
+        printf("\n");
+        scenario_s16(table);
+        printf("\n");
+        scenario_s17(table);
+        printf("\n");
+        scenario_s18(table);
+        printf("\n");
+        scenario_s19(table);
+        printf("\n");
+        scenario_s20(table);
+        printf("\n");
+        scenario_s21(table);
+        printf("\n");
+        scenario_s22(table);
+        printf("\n");
+        scenario_s23(table);
     }
     else
     {

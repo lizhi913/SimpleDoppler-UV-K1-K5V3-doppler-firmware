@@ -1,0 +1,253 @@
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# refusal 0
+# PTT 按下 100ms
+t=     70ms  AUDIO     1
+t=     70ms  APP       1  (1)
+[ PASS ] radio.c rejects TX, no PA
+[ PASS ] RX frequency and monitor intact
+[ PASS ] no TX config or tone written on rejection
+[ PASS ] no stale channel reload scheduled
+# PTT 抬起 → 50ms
+t=    160ms  RX_FREQ   43781000
+t=    160ms  FRONTEND  1
+t=    160ms  AUDIO     1
+t=    160ms  APP       1  (1)
+# key 13 短按
+t=    210ms  AUDIO     0
+t=    210ms  APP       0  (1)
+# key 13 短按
+t=    270ms  RX_FREQ   43780000
+# key 13 短按
+t=    330ms  POWER     1  (14580000)
+t=    330ms  APP       0
+t=    330ms  CTCSS_OFF 0
+t=    330ms  RX_FREQ   14580000
+t=    330ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# refusal 1
+# PTT 按下 100ms
+t=     70ms  AUDIO     1
+t=     70ms  APP       1  (1)
+[ PASS ] radio.c rejects TX, no PA
+[ PASS ] RX frequency and monitor intact
+[ PASS ] no TX config or tone written on rejection
+[ PASS ] no stale channel reload scheduled
+# PTT 抬起 → 50ms
+t=    160ms  RX_FREQ   43781000
+t=    160ms  FRONTEND  1
+t=    160ms  AUDIO     1
+t=    160ms  APP       1  (1)
+# key 13 短按
+t=    210ms  AUDIO     0
+t=    210ms  APP       0  (1)
+# key 13 短按
+t=    270ms  RX_FREQ   43780000
+# key 13 短按
+t=    330ms  POWER     1  (14580000)
+t=    330ms  APP       0
+t=    330ms  CTCSS_OFF 0
+t=    330ms  RX_FREQ   14580000
+t=    330ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# refusal 2
+# PTT 按下 100ms
+t=     70ms  AUDIO     1
+t=     70ms  APP       1  (1)
+[ PASS ] radio.c rejects TX, no PA
+[ PASS ] RX frequency and monitor intact
+[ PASS ] no TX config or tone written on rejection
+[ PASS ] no stale channel reload scheduled
+# PTT 抬起 → 50ms
+t=    160ms  RX_FREQ   43781000
+t=    160ms  FRONTEND  1
+t=    160ms  AUDIO     1
+t=    160ms  APP       1  (1)
+# key 13 短按
+t=    210ms  AUDIO     0
+t=    210ms  APP       0  (1)
+# key 13 短按
+t=    270ms  RX_FREQ   43780000
+# key 13 短按
+t=    330ms  POWER     1  (14580000)
+t=    330ms  APP       0
+t=    330ms  CTCSS_OFF 0
+t=    330ms  RX_FREQ   14580000
+t=    330ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# refusal 3
+# PTT 按下 100ms
+t=     70ms  AUDIO     1
+t=     70ms  APP       1  (1)
+[ PASS ] radio.c rejects TX, no PA
+[ PASS ] RX frequency and monitor intact
+[ PASS ] no TX config or tone written on rejection
+[ PASS ] no stale channel reload scheduled
+# PTT 抬起 → 50ms
+t=    160ms  RX_FREQ   43781000
+t=    160ms  FRONTEND  1
+t=    160ms  AUDIO     1
+t=    160ms  APP       1  (1)
+# key 13 短按
+t=    210ms  AUDIO     0
+t=    210ms  APP       0  (1)
+# key 13 短按
+t=    270ms  RX_FREQ   43780000
+# key 13 短按
+t=    330ms  POWER     1  (14580000)
+t=    330ms  APP       0
+t=    330ms  CTCSS_OFF 0
+t=    330ms  RX_FREQ   14580000
+t=    330ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# refusal 4
+# PTT 按下 100ms
+t=     70ms  AUDIO     1
+t=     70ms  APP       1  (1)
+[ PASS ] radio.c rejects TX, no PA
+[ PASS ] RX frequency and monitor intact
+[ PASS ] no TX config or tone written on rejection
+[ PASS ] no stale channel reload scheduled
+# PTT 抬起 → 50ms
+t=    160ms  RX_FREQ   43781000
+t=    160ms  FRONTEND  1
+t=    160ms  AUDIO     1
+t=    160ms  APP       1  (1)
+# key 13 短按
+t=    210ms  AUDIO     0
+t=    210ms  APP       0  (1)
+# key 13 短按
+t=    270ms  RX_FREQ   43780000
+# key 13 短按
+t=    330ms  POWER     1  (14580000)
+t=    330ms  APP       0
+t=    330ms  CTCSS_OFF 0
+t=    330ms  RX_FREQ   14580000
+t=    330ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# refusal 5
+# PTT 按下 100ms
+t=     70ms  AUDIO     1
+t=     70ms  APP       1  (1)
+[ PASS ] radio.c rejects TX, no PA
+[ PASS ] RX frequency and monitor intact
+[ PASS ] no TX config or tone written on rejection
+[ PASS ] no stale channel reload scheduled
+# PTT 抬起 → 50ms
+t=    160ms  RX_FREQ   43781000
+t=    160ms  FRONTEND  1
+t=    160ms  AUDIO     1
+t=    160ms  APP       1  (1)
+# key 13 短按
+t=    210ms  AUDIO     0
+t=    210ms  APP       0  (1)
+# key 13 短按
+t=    270ms  RX_FREQ   43780000
+# key 13 短按
+t=    330ms  POWER     1  (14580000)
+t=    330ms  APP       0
+t=    330ms  CTCSS_OFF 0
+t=    330ms  RX_FREQ   14580000
+t=    330ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43779000
+# refusal 6
+# PTT 按下 100ms
+t=     70ms  AUDIO     1
+t=     70ms  APP       1  (1)
+[ PASS ] radio.c rejects TX, no PA
+[ PASS ] RX frequency and monitor intact
+[ PASS ] no TX config or tone written on rejection
+[ PASS ] no stale channel reload scheduled
+# PTT 抬起 → 50ms
+t=    160ms  RX_FREQ   43779000
+t=    160ms  FRONTEND  1
+t=    160ms  AUDIO     1
+t=    160ms  APP       1  (1)
+# key 13 短按
+t=    210ms  AUDIO     0
+t=    210ms  APP       0  (1)
+# key 13 短按
+t=    270ms  RX_FREQ   43780000
+# key 13 短按
+t=    330ms  POWER     1  (14580000)
+t=    330ms  APP       0
+t=    330ms  CTCSS_OFF 0
+t=    330ms  RX_FREQ   14580000
+t=    330ms  FRONTEND  0
+# 表项 0：SIM-PASS-A  down=14580000  up=14599000  pts=120 step=5000ms dur=600s  ctcss=744
+t=      0ms  RX_FREQ   43780000
+t=      0ms  FRONTEND  1
+# key 10 短按
+t=     30ms  AUDIO     1
+t=     30ms  APP       1  (1)
+t=     30ms  RX_FREQ   43781000
+# PTT 按下 100ms
+t=     60ms  CTCSS     744
+t=     60ms  POWER     7  (14580000)
+t=     60ms  AUDIO     0
+t=     60ms  TX_FREQ   14598667
+t=     60ms  PA        1
+t=     60ms  CTCSS     744
+[ PASS ] dual watch selected proper uplink and tone
+# PTT 抬起 → 0ms
+t=    160ms  PA        0
+t=    160ms  RX_FREQ   14580000
+[ PASS ] leave receiver alone during tail
+t=    370ms  RX_FREQ   43781000
+t=    370ms  FRONTEND  1
+t=    370ms  AUDIO     1
+t=    370ms  APP       1  (1)
+[ PASS ] receive current downlink after tail
+# key 13 短按
+t=    370ms  AUDIO     0
+t=    370ms  APP       0  (1)
+# key 13 短按
+t=    430ms  RX_FREQ   43780000
+# key 13 短按
+t=    490ms  POWER     1  (14580000)
+t=    490ms  APP       0
+t=    490ms  CTCSS_OFF 0
+t=    490ms  RX_FREQ   14580000
+t=    490ms  FRONTEND  0
+TX PROBE fail=0

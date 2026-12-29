@@ -1,0 +1,252 @@
+
+=== 1/14 三端一致性（固件 doppler.h/uart.c ↔ PC doppler_core.py ↔ App Freqs/Model/RadioSession） ===
+常量          PC           固件           App          判定
+-----------------------------------------------------
+BASE        -            0x1BA000     0x1BA000     一致
+REGION      0x010000     0x010000     0x010000     一致
+SAMPLE_OFF  4096         4096         4096         一致
+PASS_MAX    102          102          102          一致
+ENTRY       40           40           40           一致
+PT          8            8            8            一致
+VERSION     6            6            6            一致
+
+  · 频点：频点一致：JSON 210 颗 / assets/freqs.json 225 颗（交集 208 颗）/ sat_freq.py 交集 95 颗
+  · 表头 dph_header_t = 16 B（两侧一致）
+  · 条目 dph_entry_t = 40 B（两侧一致）
+  · 样点 = 8 B（两侧一致）
+  · 命令号：固件实现 13 条（0760 0762 0764 0766 0768 076A 076C 076E 0770 0772 0774 0776 0778）
+  · 表几何七常量以固件为锚三端一致（BASE/REGION/SAMPLE_OFF/PASS_MAX/ENTRY/PT/VERSION）
+
+三端一致（频点 / 结构体字节数 / 命令号 / 表几何七常量）
+→ OK
+
+=== 2/14 链路契约（假电台：擦/写/读/对时的字节数、CRC、回显） ===
+  [32mok[0m  报出的是设备里真实的字节
+  [32mok[0m  整表重写一次后一致
+== expect 语义固定为 body 长度 ==
+  [32mok[0m  erase 源码里 expect=9
+
+[32m全部通过[0m
+→ OK
+
+=== 3/14 布局一致性（固件 .h/.c ↔ PC doppler_core.py ↔ App PassCalc/RadioLink） ===
+  ✓ 协议混淆掩码（应各 16 字节） = [22, 108, 20, 230, 46, 145, 13, 64, 33, 53, 213, 64, 19, 3, 233, 128]（5 端一致）
+  ✓ 表头结构字段宽度序列 = [4, 1, 1, 2, 4, 4]（2 端一致）
+  ✓ 表头总长（.h 累加 vs App 常量） = 16（3 端一致）
+  ✓ 条目结构字段宽度序列 = [16, 4, 4, 4, 2, 2, 2, 2, 2, 1, 1]（2 端一致）
+  ✓ 条目总长（.h 累加 vs App 常量） = 40（3 端一致）
+  ✓ 样点字节数 = 8（3 端一致）
+  ✓ 表区起始地址 = 1810432（3 端一致）
+  ✓ 表区容量（= 擦除上限） = 65536（3 端一致）
+  ✓ 一次最多写几趟 = 102（3 端一致）
+  ✓ 样点区起点（条目区的物理边界） = 4096（3 端一致）
+  ✓ 采样间隔下限 ms = 5000（3 端一致）
+  ✓ 单趟时长上限 s = 1500（3 端一致）
+  ✓ 一张表覆盖到表头之后第几天 = 15（2 端一致）
+  ✓ 表区末尾 0x1CA000 三端一致且不越进 Sonic 4K 保留区 (0x1DE000)
+  ✓ 表头长度 = 16（3 端一致）
+  ✓ 条目长度 = 40（3 端一致）
+  ✓ 表格式版本 = 6（3 端一致）
+  ✓ 条目上限 = 255（三端一致）
+  ✓ 表头标识 DPT1（擦除放行的判据） = 'DPT1'（5 端一致）
+  ✓ App 擦除闸门引用 TableFormat.MAGIC（全项目只剩一处字面量）
+  ✓ 多普勒使用说明 的校准扇区说法 = 0x1B9000（与固件一致）
+  ✓ 交付README 的校准扇区说法 = 0x1B9000（与固件一致）
+  ✓ App 发出的命令 ID 全部在固件分支里（固件共 32 条 0x07xx）
+  ✓ 固件报出的状态位 App 全部有解析
+  ✓ 多普勒补偿符号：App 下行 + / App 上行 - = 固件上行 -
+  ✓ 台站原点单一来源（Geo.StationStore）；未设时的闸门：有（挡在  前面）
+  ✓ 排版页口径：固件用 page [0, 1, 2, 3, 4, 5, 6, 7, 8]，排版器登记 9 页（READY, RUN, DONE, EMPTY, CLOCK, CALIBRATE, INFO, PRE-LISTEN, POST-LISTEN）
+  ✓ 排版器 defaultModel 与固件排版表逐条一致（87 条 / 9 页）—— 编辑器里导出不会偷偷改掉固件的版面
+  ✓ 进度条项只在固件会画它的页上：page [1] ⊆ [1, 8]（相位 PHASE_POST、PHASE_RUN）
+  ✓ 进度条项坐标都在固件的夹紧范围内（1 个，x ≤ 39、y ≤ 49，两个数从固件现推）
+  ✓ 布局占位符全部有实现（38 种，固件共 42 种）
+  ✓ 排版器 SAMPLE 覆盖布局里全部 38 种占位符
+  ✓ 每处 BK4819_SetFrequency( 真调用所在函数都有一条 last_freq = 赋值（共 1 处）
+  ! 固件 DPH_VERSION_MIN=5 与当前 6 不同：旧版表仍可读，但 PC/App 只会写新版本，跨度内的兼容要人工确认
+
+一致 33 · 告警 1 · 漂移 0
+结果：WARN
+→ 有告警（rc=2）
+
+=== 4/14 帧校验（回包 CRC 三端一致 + 别退化成恒 0xFFFF） ===
+  一致  SendReply_VCP：算在混淆前、真值写进尾部
+  一致  SendReply：算在混淆前、真值写进尾部
+  一致  请求方向仍真校验
+  一致  crc.c：init 0 / poly 0x1021 / MSB-first
+  一致  RadioProto.kt：poly 0x1021
+  一致  RadioProto.kt：保留 0xFFFF 兼容口（老固件仍可用）
+  一致  改坏 1 bit 的回包被丢弃（CRC 真在起作用）
+  一致  0xFFFF（老固件）仍收下，兼容口没被关掉
+  一致  5 种回包形状解析闭环
+
+9 项一致 / 0 项漂移
+→ OK
+
+=== 5/14 数据层（TLE 台账 / 频率表 / 资产一致性 / 转发器选择） ===
+  - 39446 UWE-3: TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 43880 UWE-4: TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 61749 VIZARD-ION (RS68S): TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 57189 VIZARD-METEO (RS38S): TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 68797 WASEDA-SAT-ZERO-II: TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 36122 XIWANG-1 (HOPE-1): TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 50466 XW-3 (CAS-9): TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 32953 YUBILEINY (RS30): TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 49399 Z-SAT: TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 39417 ZACUBE-1 (TSHEPISOSAT): TLE 已 49 天没更新（>30 天，位置会明显偏）
+  - 1 条上下行几乎同频（除非 simplex，否则写反）：44885 FLORIPASAT-1
+
+P2 提示（3）
+  - App assets 里有、工具缓存里没有（catalog 可能已删）：['68418']
+  - App assets 225 颗 ⊂ 工具缓存 15965 颗（15741 颗只在缓存里 = 全量目录，正常）；内容不一致 223/224 颗（assets 是打包快照，正常）
+  - 目录里有 3 条频点超出 UV-K5 接收范围 (18-1300 MHz)，手台收不到、只能看数据；样本：40030 DTUSAT-2 下行 2401.835, 43700 ES'HAIL 2 下行 10489.5, 43700 ES'HAIL 2 上行 2400.005
+
+结果：WARN
+== 混合队列：每段带自己的频率 ==
+  ✓ 同表两段各写 43,780,000 / 43,755,000
+== 每颗星都能选，默认那条 == 老字段（98 颗） ==
+  ✓ fill() 后 transponders[0] == 老字段（95 颗）
+  ✓ sat_freq.SSTV[ISS] = 437.550
+  ✓ FREQ[ISS].aprs = 437.825
+
+转发器层：全部通过
+→ 有告警（rc=2）
+
+=== 6/14 解算层（Kotlin SGP4/SDP4 对 python-sgp4 真值） ===
+43700  QO-100   deep=true  n= 53   max_dev  0.0000125 km @ t=1260 min  OK
+25544  ISS      deep=false n= 53   max_dev  0.0000034 km @ t=10080 min  OK
+7530   AO-07    deep=false n= 53   max_dev  0.0000026 km @ t=10080 min  OK
+43017  AO-91    deep=false n= 53   max_dev  0.0000021 km @ t=10080 min  OK
+---
+�� max_dev 0.0000125 km��fail 0
+→ OK
+
+=== 7/14 变化率层（多普勒爬升速度是否符合现实） ===
+  过境 AOS 12-30 14:30:14Z  LOS 12-30 14:41:03Z  最高仰角 53.3°
+  摆幅 ±3323 Hz（全摆 6647 Hz）
+  峰值 |df/dt| 47.7 Hz/s = 2.86 kHz/min（仰角 53.3°）
+  AOS 仰角 -0.01° 斜距 2353 km  rdot -6839 m/s
+  TCA 仰角 53.3°  rdot -25 m/s
+  预期（按 el_max 53.3° 折算）50.0 Hz/s，容许 32.5…57.5
+
+OK 多普勒变化率符合现实（峰值 / AOS 满速 / TCA 变号 三条都对）
+→ OK
+
+=== 8/14 表区容量与归属（栅格精度 / 64 KiB 容量 / 拒擦别人的数据 / 放行自己的地） ===
+  ✓ guard() 拦住Overlay Apps 末槽 0x180000+16
+  ✓ guard() 拦住APP RESERVE 起点 0x182000+16
+  ✓ guard() 拦住校准扇区 DPH_CAL_ADDR 0x1B9000+16
+  ✓ guard() 拦住FW0..FW4 资源区起点 0x1CA000+16
+  ✓ guard() 拦住FW0..FW4 资源区中段 0x1D0000+16
+  ✓ guard() 拦住Sonic 4K 保留区起点 0x1DE000+16
+  ✓ guard() 拦住Sonic 4K 保留区末尾 0x1FF000+16
+  ✓ guard() 拦住跨界写入（表区末→FW 资源区） 0x1C9FF0+32
+  ✓ guard() 拦住跨界写入（APP RESERVE→表区首） 0x1B9FF0+32
+  ✓ guard() 放行表区全部 16 个扇区（0x1BA000..0x1CA000）
+  ✓ erase_plan 的 16 个扇区全部通过 guard()
+
+==================================
+全部通过（3 条真镜像对照未验证）
+→ OK
+
+=== 9/14 显示层：跳过（--fast） ===
+
+=== 10/14 业余名单守卫（三处 NORAD 集合 ⊆ 数据/amateur_allow.json） ===
+业余白名单守卫（唯一真源：数据/amateur_allow.json）
+  名单：227 颗（data\amateur_allow.json）
+  ✓ 数据/sat_freq.json 全部在名单内
+  ✓ App freqs.json 全部在名单内
+  ✓ App transponders.json 全部在名单内
+
+  文件                          条数   在名单内   判定
+  数据/sat_freq.json                210       210   OK
+  App freqs.json                  225       225   OK
+  App transponders.json           210       210   OK
+  名单 keep                        227
+结果：OK（三处 NORAD 集合 ⊆ 名单）
+→ OK
+
+=== 11/14 自定义标称频率（自定义… 条目落表后 freq10/up10/ctcss10 与输入一致） ===
+  ✓ 下行 'abc' → None
+  ✓ 下行 '0' → None
+  ✓ 下行 '20000' → None
+  ✓ 下行 '' → None
+  ✓ 下行 '  ' → None
+  ✓ 上行 'abc' → None（不静默当 0）
+  ✓ 上行 '0' → None
+== 真正落表：build_table 读回来是自定义那条 ==
+  ✓ 表头 freq10 = 43,755,000（要 43,755,000）
+  ✓ 表头 up10/ctcss10 = 0/0（仅接收，无哑音）
+
+自定义标称频率：全部通过
+→ OK
+
+=== 12/14 搜索与手动频点（模糊匹配 / 名字不砍短 / 手动频点能落表） ===
+== 10 并池：联网那 96 颗不许把本地全量缓存盖掉 ==
+  ✓ 联网刷新后池子里仍有 67287 (RS90S)
+  ✓ 只补缓存独有条目（池子 2 颗）
+  ✓ 同一个 NORAD 用联网那份，缓存不覆盖（名字仍是联网的）
+  ✓ 并进来的 RS90S 仍被 'rs 90' 命中
+
+== 9 源码结构守卫：占位频率与旧闸门都不许回来 ==
+  ✓ 联网分支真的把缓存并进池子（只定义不调用 = 没修）
+  ✓ write_radio 不再用 sat.known 一刀切拦掉手动频点的星
+  ✓ 过境计算与详情里不再拿 145.8 MHz 顶替未知频点
+  ✓ 无频点且没填下行 → 明说要先填，不假装算过
+  ✓ 提示文案在
+
+搜索与手动频点：全部通过
+test_chinese_alias_and_keyboard_selection (__main__.SatellitePicker.test_chinese_alias_and_keyboard_selection) ... ok
+test_clear_last_checked_pass_while_filtered (__main__.SatellitePicker.test_clear_last_checked_pass_while_filtered) ... ok
+test_click_reused_first_row (__main__.SatellitePicker.test_click_reused_first_row) ... ok
+test_keyboard (__main__.SatellitePicker.test_keyboard) ... ok
+test_keyboard_toggle_and_queue_remain_visible (__main__.SatellitePicker.test_keyboard_toggle_and_queue_remain_visible) ... ok
+test_no_double_fetch_during_startup (__main__.SatellitePicker.test_no_double_fetch_during_startup) ... ok
+test_old_calculation_cannot_replace_another_satellite (__main__.SatellitePicker.test_old_calculation_cannot_replace_another_satellite) ... ok
+test_rapid_selections_compute_only_the_last (__main__.SatellitePicker.test_rapid_selections_compute_only_the_last) ... ok
+test_search_does_not_calculate_in_ui_thread (__main__.SatellitePicker.test_search_does_not_calculate_in_ui_thread) ... ok
+test_selection_follows_identity_only (__main__.SatellitePicker.test_selection_follows_identity_only) ... ok
+test_tle_refresh_preserves_channel_and_custom_input (__main__.SatellitePicker.test_tle_refresh_preserves_channel_and_custom_input) ... ok
+test_unset_frequency_explains_empty_passes (__main__.SatellitePicker.test_unset_frequency_explains_empty_passes) ... ok
+test_write_preview_displays_nominal_mhz (__main__.SatellitePicker.test_write_preview_displays_nominal_mhz) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 1.475s
+
+OK
+→ OK
+
+=== 13/14 待写队列频率刷新（改完频率直接写入不许再落旧快照） ===
+
+== 6 源码结构守卫：调用必须在 write_radio 里，旧补丁逻辑不许回来 ==
+  ✓ write_radio 里真调用了 refresh_entry_freqs(self._all_sats(), sel, self.sat)（只定义不调用、只在注释里提过、或只看当前这颗星都算没修）
+  ✓ 旧的『只给缺字段的条目补值』逻辑已删除（否则带旧快照的条目永远不纠正）
+  ✓ refresh_entry_freqs 只有一个定义（实际 1 个）
+
+== 7 只有转发器行的星（FREQ 缺行）与真正的未知星 ==
+  ✓ 67287 只有转发器行也能认出来（known=True，界面不再显示“频率未知”）
+  ✓ 标称下行从第 0 条转发器推出来 = 437.180（实际 437.18）
+  ✓ 转发器列表挂上了（否则匹配不到，写表只能落 145.800 占位值）
+  ✓ 手填的 437.180 不被占位值覆盖（现场就是“填了频率、写进去还是错”）
+  ✓ 真·未知星保留操作员填的值并进 missing，不拿 145.800 顶掉
+
+全部通过
+→ OK
+
+=== 14/14 双语覆盖（verify_i18n：漏译 / 假译 / 占位符漂移） ===
+  (提示) 死键（lang_en.json 有、源码没引用）: '英国 UoSAT-2，145.825 发 1200bd 遥测信标，已失效。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '萨哈 1U，437.350 发 2k4/9k6 GMSK 遥测与 SSTV。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '西班牙 1U，436.875 发 800bps FSK 与 SSDV。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '阿根廷 CubeBug-2，437.445 发 1k2/9k6 遥测，无转发器。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '韩国 1U，435.185 发 9k6 BPSK AX.25 遥测。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '首尔大学 2U，436.788 发 9k6 GMSK AX.25 遥测。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '首尔大学 SNUGLITE-II，436.490 发 9k6 遥测，现役。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '首尔大学 SNUSat-2，437.625 发 9k6 BPSK 遥测，已失效。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '首尔大学 SnugLite，437.275 发 9k6 GMSK 遥测，已失效。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '高专 KOSEN-1，435.525 发遥测，另做 HF 接收试验。'
+  (提示) 死键（lang_en.json 有、源码没引用）: '更新星历…'
+GREEN —— 345 条译文，两份源码中文字面量全部走 tr()，占位符一致。
+→ OK
+
+==================================
+没有失败项，但有告警（P1/P2）

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# 一键跑完全部阳性对照（negctl.sh 1..21）。
+# 一键跑完全部阳性对照（negctl.sh 1..27）。
 #
 #   bash firmware/tests/sim/negctl_all.sh
 #
 # 判定口径不是"脚本退出码"——两类对照的 0/1 含义相反：
-#   * doppler.c / app.c / doppler_layout.h 的补丁对照（1..21 除 10/11）：
+#   * doppler.c / app.c / doppler_layout.h 的补丁对照（1..27 除 10/11）：
 #     rc=1 = 场景真的红了（对照成立），rc=0 = 破坏之后仍然全绿（假对照，失败），
 #     rc=2 = 补丁锚点过期（脚本落后，失败）。
 #   * 静态守卫对照（10 = check_dispatch.py，11 = check_layout_overlap.py）：
@@ -20,7 +20,7 @@ red=0
 static_red=0
 dep=0
 
-for n in $(seq 1 21); do
+for n in $(seq 1 27); do
     out="$TMP/ctl_$n.log"
     bash "$SIM/negctl.sh" "$n" > "$out" 2>&1
     rc=$?

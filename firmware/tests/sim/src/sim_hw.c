@@ -172,6 +172,7 @@ void sim_ptt_intent(bool on) { g_ptt_intent = on; }
 uint32_t sim_now10(void)      { return g_tick10; }
 uint32_t sim_now_ms(void)     { return g_tick10 * 10u; }
 void     sim_clock_reset(void) { g_tick10 = 0; }
+void     sim_clock_set(uint32_t ticks) { g_tick10 = ticks; }
 
 /* app.c 的门（App/app/app.c:1917）：
  *   if (gScreenToDisplay == DISPLAY_DOPPLER || DOPPLER_IsActive() || DOPPLER_ExtActive())
@@ -193,6 +194,10 @@ void sim_run_ms(uint32_t ms)
         if (gScreenToDisplay == DISPLAY_DOPPLER
             || DOPPLER_IsActive() || DOPPLER_ExtActive())
             DOPPLER_Tick10ms();
+        /* app.c services the repeater tail after the Doppler time slice. */
+        if (gCurrentFunction == FUNCTION_TRANSMIT && gRTTECountdown_10ms &&
+            --gRTTECountdown_10ms == 0)
+            gCurrentFunction = FUNCTION_FOREGROUND;
     }
 }
 
@@ -231,8 +236,15 @@ bool sim_flash_load(const char *path, uint32_t at_addr, uint32_t max_len)
     return n > 0u;
 }
 
+uint32_t sim_sample_reads;
+uint32_t sim_sample_read_end;
+
 void PY25Q16_ReadBufferPhysical(uint32_t Address, void *pBuffer, uint32_t Size)
 {
+    if (Address >= DPH_BASE_ADDR + DPH_SAMPLE_OFF && Address < DPH_REGION_END) {
+        ++sim_sample_reads;
+        sim_sample_read_end = Address + Size;
+    }
     if (Address >= SIM_FLASH_SIZE || Size > SIM_FLASH_SIZE - Address)
     {
         memset(pBuffer, 0xFF, Size);
@@ -687,6 +699,23 @@ void GENERIC_Key_PTT(bool bKeyPressed)
 {
     if (bKeyPressed)
     {
+        /* Model a dual-watch receiver already active on the other VFO.
+         * Apply the non-FM refusal before RADIO_SetTxParametersEx writes
+         * the selected VFO's frequency. Other admission checks are not
+         * modelled here (battery, channel lock, region and serial config). */
+        if (gEeprom.DUAL_WATCH != DUAL_WATCH_OFF)
+            gCurrentVfo = gRxVfo;
+        const uint32_t doppler_tx = DOPPLER_TxFrequency();
+        if (doppler_tx)
+            gCurrentVfo = gTxVfo;
+        if (gCurrentVfo->Modulation != MODULATION_FM)
+            return;
+        if (doppler_tx)
+            DOPPLER_ApplyTx(doppler_tx);
+        gRTTECountdown_10ms = 0;
+        AUDIO_AudioPathOff();
+        gEnableSpeaker = false;
+        BK4819_SetFrequency(gCurrentVfo->pTX->Frequency);
         BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, true);
         sim_radio_tx_tone();
         gCurrentFunction = FUNCTION_TRANSMIT;
@@ -695,7 +724,14 @@ void GENERIC_Key_PTT(bool bKeyPressed)
     else
     {
         BK4819_ToggleGpioOut(BK4819_GPIO1_PIN29_PA_ENABLE, false);
-        gCurrentFunction = FUNCTION_RECEIVE;
+        if (gCurrentFunction == FUNCTION_TRANSMIT && gEeprom.REPEATER_TAIL_TONE_ELIMINATION) {
+            /* RADIO_SendEndOfTransmission reloads the channel, while
+             * APP_HandleEndTransmission leaves the TX state until timeout. */
+            BK4819_SetFrequency(gRxVfo->pRX->Frequency);
+            gRTTECountdown_10ms = gEeprom.REPEATER_TAIL_TONE_ELIMINATION * 10u;
+        } else {
+            gCurrentFunction = FUNCTION_RECEIVE;
+        }
         sim_emit(EV_RADIO, 0, 1);
     }
 }
@@ -904,6 +940,8 @@ uint8_t  gStatusLine[LCD_WIDTH];
 int8_t          dBmCorrTable[7]              = {0, 0, 0, 0, 0, 0, 0};
 bool            gMonitor                     = false;
 bool            gFlagReconfigureVfos         = false;
+bool            gFlagPrepareTX               = false;
+uint8_t         gRTTECountdown_10ms          = 0;
 volatile uint16_t gRxTimerCountdown_500ms    = 0;
 
 FUNCTION_Type_t gCurrentFunction = FUNCTION_RECEIVE;
@@ -968,6 +1006,7 @@ void sim_radio_init(uint32_t rx10, uint32_t tx10, uint8_t power)
     gCurrentVfo = v;
 
     gCurrentFunction = FUNCTION_RECEIVE;
+    gRTTECountdown_10ms = 0;
 
     g_chip.freq10    = 0u;
     g_chip.ctcss10   = 0u;
@@ -980,6 +1019,8 @@ void sim_radio_init(uint32_t rx10, uint32_t tx10, uint8_t power)
     g_reg07 = 0u;
 
     g_ev_n = 0u;
+    sim_sample_reads = 0;
+    sim_sample_read_end = 0;
     sim_clock_reset();
     sim_ptt_intent(false);
 }

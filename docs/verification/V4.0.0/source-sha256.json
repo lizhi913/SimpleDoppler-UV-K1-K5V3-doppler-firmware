@@ -1,0 +1,20 @@
+{
+  "firmware/App/app/doppler.c": "9f9e57880ca2bb904d1cd4c3ff8ec0042ce565bdebaa6ebb16707cb546e2906f",
+  "firmware/App/app/doppler.h": "14ce70f53ffabb8276bd4daf5569ec2d92c1517d84ae769ab4e5cc95e27218f0",
+  "firmware/App/radio.c": "8428e601743af73ebfcb2f60f05b5d11f0b98a0a5eb6323a27e5060a1e76be81",
+  "firmware/tests/sim/include/sim.h": "b65d0077d2d8aa6b32ccb8395ba3c98b1286383ec1e073a9e876dfd6bff04b69",
+  "firmware/tests/sim/negctl.sh": "b9e7e82704ac1d1bb65a9bcb7c33a4bb19546de06472a22118da759c8bc73b5e",
+  "firmware/tests/sim/negctl_all.sh": "f52ddb410536e39417e0f084635257603a8ffbcac1d7dd45c94f825abc4cd7c0",
+  "firmware/tests/sim/src/sim_hw.c": "d90d328de59223500646036fe6e8d108604ab03822aaff85edc6aa2713c1941c",
+  "firmware/tests/sim/src/sim_main.c": "4cc87a69fc7390e0a2b7878105c4ec4554502b8bb9a642b7d58779d2c8bad8ed",
+  "pctool/app/doppler_tool.py": "eea65ef7640d845416ccfa7da95f02cd78b03e993d869a9ac4280be8fc43add3",
+  "pctool/app/lang_en.json": "02c31bf403efd803e04f7723131829d35826120c346b5a31632f3fe1a64f0ca4",
+  "pctool/app/qt_widgets.py": "3b0d4ac3b956c04856bcc22cf132ee20bb62b4ed87865f5be2d89e8a13410948",
+  "pctool/verify/verify_sat_picker.py": "3af90b77ecb7874f0f6489a691f5a92641447ca9dca4e27c66076c35ab9671e3",
+  "pctool/verify/verify_all.sh": "e91e3aaaa7b481b3725eb679ebee653ed523526c50d56a711390e0e8c3973b2d",
+  "firmware/tests/sim/tx_integration/verify_tx.py": "f5a9f4e3b310a7a0592e994865e2ba2c4f53b667f6b164bacd17152bf24b6ff0",
+  "firmware/tests/sim/tx_integration/probe_tx.c": "c9e9751b22423fb86010abf23edfb22612e99b7f8db32b9e48dd2ba842c3a360",
+  "firmware/tests/sim/tx_integration/checks.c": "adc6a34c68dd29d4cfbadc58f97fb17b552a6d574fdabea4a12407806cdc271e",
+  "pctool/app/启动SimpleDoppler.bat": "488aa0fa12e703ab6a040c49fcc8e25e0ea5f65dbb9340b10516d5769c34e223",
+  "pctool/app/SimpleDoppler.spec": "ec80b08beec8a4f2829ff82100dee143bd39ad49780500dd5b3a1aba32342bb2"
+}

@@ -35,7 +35,7 @@
 #endif
 
 #define DPH_FW_DEV          "BG0FPJ"
-#define DPH_FW_NAME         "SimpleDoppler V3"
+#define DPH_FW_NAME         "SimpleDoppler V4"
 
 #define DPH_MAGIC           "DPT1"
 #define DPH_VERSION         6u
@@ -122,6 +122,8 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld);
 void DOPPLER_KeySide1(bool bKeyPressed);
 void DOPPLER_KeySide2(bool bKeyPressed);
 bool DOPPLER_Side1Held(void);
+uint32_t DOPPLER_TxFrequency(void);
+void DOPPLER_ApplyTx(uint32_t tx_f);
 void DOPPLER_Tick10ms(void);
 void UI_DisplayDoppler(void);
 

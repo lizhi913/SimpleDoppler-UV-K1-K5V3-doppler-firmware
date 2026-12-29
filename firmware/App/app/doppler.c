@@ -21,6 +21,7 @@
 #include "helper/battery.h"
 #include "misc.h"
 #include "radio.h"
+#include "scheduler.h"
 #include "settings.h"
 #include "ui/helper.h"
 #include "ui/ui.h"
@@ -30,7 +31,7 @@
 /* Grouped into one BSS struct so Cortex-M0+ shares one base pointer
  * (ldrb 0..31, ldrh 0..62, ldr 0..124) instead of ~45 literal-pool addresses. */
 static struct {
-    /* 1-byte fields: offsets 0..24 (all within Thumb-1 ldrb/strb 0..31) */
+    /* Byte fields first for Thumb-1 ldrb/strb. */
     uint8_t      phase;
     bool         active;
     bool         ext_ctrl;
@@ -43,9 +44,6 @@ static struct {
     bool         tx_locked;
     bool         side1_down;
     bool         side2_down;
-    uint8_t      saved_power;
-    uint8_t      saved_tx_code_type;
-    uint8_t      saved_tx_code;
     uint8_t      unlock_credits;
     bool         cal_loaded;
     bool         cal_mode;
@@ -58,25 +56,25 @@ static struct {
     uint8_t      auto_skip_idx;
     uint8_t      rssi_settle_10ms;
     bool         dbm_valid;
+    bool         rx_pending;
 
-    /* 2-byte fields: offsets 28..37 (all within Thumb-1 ldrh/strh 0..62) */
-    uint16_t     clk_sub_10ms;
+    /* Halfword fields */
     uint16_t     ext_tone10;
     uint16_t     cur_tone10;
     int16_t      rit_hz;
     int16_t      last_dbm;
 
-    /* 4-byte fields: offsets 32..87 (all within Thumb-1 ldr/str 0..124) */
+    /* Word fields */
     int32_t      elapsed_ms;
     int32_t      step_ms_acc;
     uint32_t     tune_idle_ms;
     uint32_t     last_freq;
     uint32_t     tune_count;
     uint32_t     uptime_10ms;
+    uint32_t     clk_tick_10ms;   /* scheduler tick at the start of clk_sec */
     uint32_t     clk_days;
     uint32_t     clk_sec;
     uint32_t     saved_rx_freq;
-    uint32_t     saved_tx_freq;
     int32_t      cal_ppm;
     uint32_t     post_idle_10ms;
     uint32_t     step_override_ms;
@@ -102,9 +100,6 @@ static bool sql_force_open = true;
 #define tx_locked          (dph.tx_locked)
 #define side1_down         (dph.side1_down)
 #define side2_down         (dph.side2_down)
-#define saved_power        (dph.saved_power)
-#define saved_tx_code_type (dph.saved_tx_code_type)
-#define saved_tx_code      (dph.saved_tx_code)
 #define unlock_credits     (dph.unlock_credits)
 #define cal_loaded         (dph.cal_loaded)
 #define cal_mode           (dph.cal_mode)
@@ -117,7 +112,8 @@ static bool sql_force_open = true;
 #define auto_skip_idx      (dph.auto_skip_idx)
 #define rssi_settle_10ms   (dph.rssi_settle_10ms)
 #define dbm_valid          (dph.dbm_valid)
-#define clk_sub_10ms       (dph.clk_sub_10ms)
+#define clk_tick_10ms      (dph.clk_tick_10ms)
+#define clk_sub_10ms       (uptime_10ms - clk_tick_10ms)
 #define ext_tone10         (dph.ext_tone10)
 #define cur_tone10         (dph.cur_tone10)
 #define rit_hz             (dph.rit_hz)
@@ -131,7 +127,6 @@ static bool sql_force_open = true;
 #define clk_days           (dph.clk_days)
 #define clk_sec            (dph.clk_sec)
 #define saved_rx_freq      (dph.saved_rx_freq)
-#define saved_tx_freq      (dph.saved_tx_freq)
 #define cal_ppm            (dph.cal_ppm)
 #define post_idle_10ms     (dph.post_idle_10ms)
 #define step_override_ms   (dph.step_override_ms)
@@ -156,8 +151,16 @@ static uint16_t crc16_ccitt(const uint8_t *data, uint32_t len)
 
 static uint32_t DPH_Tx10WithOff(int32_t off_hz);
 
+static bool dph_tx_busy(void)
+{
+    return ptt_down || so50_tx || gCurrentFunction == FUNCTION_TRANSMIT;
+}
+
 static void dph_audio_open(void)
 {
+    /* TX owns the audio path, including the repeater tail after key-up. */
+    if (dph_tx_busy())
+        return;
     gEnableSpeaker = true;
     AUDIO_AudioPathOn();
     BK4819_SetAF(BK4819_AF_FM);
@@ -179,7 +182,7 @@ static void dph_set_squelch(bool open)
 
 static void dph_beep(BEEP_Type_t beep)
 {
-    if (ptt_down || so50_tx || gCurrentFunction == FUNCTION_TRANSMIT)
+    if (dph_tx_busy())
         return;
     bool saved_beep = gEeprom.BEEP_CONTROL;
     FUNCTION_Type_t saved_fn = gCurrentFunction;
@@ -206,7 +209,7 @@ static void dph_set_freq(uint32_t freq10)
     BK4819_SetFrequency(freq10);
     if (band_cross)
         BK4819_PickRXFilterPathBasedOnFrequency(freq10);
-    if ((prev == 0u || df >= 10000u) && !ptt_down && !so50_tx && gCurrentFunction != FUNCTION_TRANSMIT) {
+    if ((prev == 0u || df >= 10000u) && !dph_tx_busy()) {
         BK4819_ToggleGpioOut(BK4819_GPIO0_PIN28_RX_ENABLE, true);
         BK4819_RX_TurnOn();
         rssi_settle_10ms = 3u;
@@ -223,7 +226,7 @@ static void dph_set_freq(uint32_t freq10)
    branch re-tunes by phase afterwards, so skipping here never leaves a wrong freq. */
 static void dph_tune_safe(uint32_t freq10)
 {
-    if (ptt_down || so50_tx || gCurrentFunction == FUNCTION_TRANSMIT)
+    if (dph_tx_busy())
         return;
     dph_set_freq(freq10);
 }
@@ -244,7 +247,7 @@ static void dph_tune_periodic(uint32_t freq10)
 
 static bool dph_tx_allowed(void)
 {
-    if (tx_locked)
+    if (tx_locked || !gTxVfo)
         return false;
     if (cur_entry.up10 == 0)
         return false;
@@ -254,19 +257,32 @@ static bool dph_tx_allowed(void)
             phase == DPH_PHASE_POST);
 }
 
+/* RX and TX can be separate VFOs. Keep the original pointers: dual watch
+ * can reassign gRxVfo when preparing a transmission. Frequency reverse
+ * also swaps pRX/pTX, so use the same effective configs as radio.c. */
+static struct {
+    VFO_Info_t *rx, *tx;
+    uint8_t rx_power, tx_power, rx_bw, tx_bw;
+    FREQ_Config_t tx_config;
+} saved_radio;
+
 static void dph_save_radio(void)
 {
     if (radio_saved)
         return;
+    saved_radio.rx = gRxVfo;
+    saved_radio.tx = gTxVfo;
+    saved_rx_freq = 0;
+    if (gRxVfo) {
+        saved_rx_freq = gRxVfo->pRX->Frequency;
+        saved_radio.rx_power = gRxVfo->OUTPUT_POWER;
+        saved_radio.rx_bw = gRxVfo->CHANNEL_BANDWIDTH;
+    }
     if (gTxVfo) {
-        saved_power        = gTxVfo->OUTPUT_POWER;
-        saved_rx_freq      = gTxVfo->freq_config_RX.Frequency;
-        saved_tx_freq      = gTxVfo->freq_config_TX.Frequency;
-        saved_tx_code_type = gTxVfo->freq_config_TX.CodeType;
-        saved_tx_code      = gTxVfo->freq_config_TX.Code;
+        saved_radio.tx_power = gTxVfo->OUTPUT_POWER;
+        saved_radio.tx_bw = gTxVfo->CHANNEL_BANDWIDTH;
+        saved_radio.tx_config = *gTxVfo->pTX;
         gTxVfo->OUTPUT_POWER = OUTPUT_POWER_HIGH;
-    } else if (gRxVfo) {
-        saved_power        = gRxVfo->OUTPUT_POWER;
     }
     if (gRxVfo)
         gRxVfo->OUTPUT_POWER = OUTPUT_POWER_HIGH;
@@ -277,18 +293,20 @@ static void dph_restore_radio(void)
 {
     if (!radio_saved)
         return;
-    if (gTxVfo) {
-        gTxVfo->OUTPUT_POWER              = saved_power;
-        gTxVfo->freq_config_RX.Frequency  = saved_rx_freq;
-        gTxVfo->freq_config_TX.Frequency  = saved_tx_freq;
-        gTxVfo->freq_config_TX.CodeType   = saved_tx_code_type;
-        gTxVfo->freq_config_TX.Code       = saved_tx_code;
-        RADIO_ConfigureSquelchAndOutputPower(gTxVfo);
+    VFO_Info_t *tx = saved_radio.tx, *rx = saved_radio.rx;
+    if (tx) {
+        tx->OUTPUT_POWER = saved_radio.tx_power;
+        tx->CHANNEL_BANDWIDTH = saved_radio.tx_bw;
+        *tx->pTX = saved_radio.tx_config;
+        RADIO_ConfigureSquelchAndOutputPower(tx);
     }
-    if (gRxVfo) {
-        gRxVfo->OUTPUT_POWER              = saved_power;
-        if (gRxVfo != gTxVfo)
-            RADIO_ConfigureSquelchAndOutputPower(gRxVfo);
+    if (rx) {
+        if (rx != tx) {
+            rx->OUTPUT_POWER = saved_radio.rx_power;
+            rx->CHANNEL_BANDWIDTH = saved_radio.rx_bw;
+            RADIO_ConfigureSquelchAndOutputPower(rx);
+        }
+        BK4819_SetFilterBandwidth(saved_radio.rx_bw, false);
     }
     BK4819_ExitSubAu();
     if (saved_rx_freq != 0u)
@@ -305,13 +323,20 @@ static uint8_t dph_pt_size(void);
  * 的那条路（写表中断、SPI 位翻转、别人覆盖半扇区）。表项不合格就整表按 BAD TABLE
  * 处理（与 App 的 TableParser.validate 同口径），不跳过坏项继续跑——否则操作员
  * 会拿到一条看不出错的错误轨迹。 */
+/* Same format limits (10 Hz units) as the PC and Android table builders.
+ * These also bound the intermediate values in DPH_Tx10WithOff. */
+static bool dph_valid_carrier(uint32_t f10)
+{
+    return f10 >= 1000000u && f10 <= 1000000000u;
+}
+
 static bool dph_entry_valid(const dph_entry_t *e)
 {
     const uint32_t psz = (uint32_t)dph_pt_size();
     const uint32_t span = (uint32_t)e->pts * psz;
     if (e->pts == 0u || e->pts > DPH_PTS_MAX)
         return false;
-    if (e->freq10 == 0u)
+    if (!dph_valid_carrier(e->freq10) || (e->up10 && !dph_valid_carrier(e->up10)))
         return false;
     if (e->data_off < DPH_BASE_ADDR + DPH_SAMPLE_OFF || e->data_off >= DPH_REGION_END)
         return false;
@@ -320,8 +345,23 @@ static bool dph_entry_valid(const dph_entry_t *e)
     return true;
 }
 
+/* One adjacent pair serves tuning and all telemetry fields. Zero means
+ * invalid, including after a write or a reload at the same address. */
+static struct {
+    uint16_t tag;
+    uint16_t swing_plus_one;  /* $W, 100 Hz units. Zero means not calculated. */
+    uint8_t data[2u * DPH_PT_SIZE];
+} sample_cache;
+
+static void dph_invalidate_samples(void)
+{
+    sample_cache.tag = 0;
+    sample_cache.swing_plus_one = 0;
+}
+
 static bool dph_load_entry(uint8_t idx)
 {
+    dph_invalidate_samples();
     memset(&cur_entry, 0, sizeof(cur_entry));
     rit_hz = 0;
     if (!hdr_valid || idx >= hdr.count)
@@ -347,16 +387,14 @@ static uint8_t dph_pt_size(void)
     return (hdr.version >= 6u) ? DPH_PT_SIZE_V6 : DPH_PT_SIZE_V5;
 }
 
-static int32_t dph_sample_off_hz(uint16_t idx)
+static const uint8_t *dph_read_pair(uint16_t idx, uint8_t psz)
 {
-    if (!hdr_valid || cur_entry.pts == 0)
-        return 0;
-    if (idx >= cur_entry.pts)
-        idx = (uint16_t)(cur_entry.pts - 1u);
-    uint8_t pt[8];
-    uint8_t psz = dph_pt_size();
-    PY25Q16_ReadBuffer(cur_entry.data_off + (uint32_t)idx * psz, pt, psz);
-    return (int32_t)(int16_t)((uint16_t)pt[0] | ((uint16_t)pt[1] << 8));
+    if (sample_cache.tag != idx + 1u) {
+        const uint32_t size = idx + 1u < cur_entry.pts ? psz * 2u : psz;
+        PY25Q16_ReadBuffer(cur_entry.data_off + (uint32_t)idx * psz, sample_cache.data, size);
+        sample_cache.tag = (uint16_t)(idx + 1u);
+    }
+    return sample_cache.data;
 }
 
 static int32_t dph_decode_field(const uint8_t *pt, uint8_t field)
@@ -382,13 +420,11 @@ static int32_t dph_sample_field(int32_t el_ms, uint8_t field)
     uint32_t step = cur_entry.step_ms ? cur_entry.step_ms : DPH_STEP_MS_MIN;
     uint32_t idx = (uint32_t)el_ms / step;
     uint32_t rem = (uint32_t)el_ms % step;
-    uint8_t buf[16];
     if (idx >= (uint32_t)(cur_entry.pts - 1u)) {
         idx = (uint32_t)(cur_entry.pts - 1u);
-        PY25Q16_ReadBuffer(cur_entry.data_off + idx * psz, buf, psz);
-        return dph_decode_field(buf, field);
+        rem = 0;
     }
-    PY25Q16_ReadBuffer(cur_entry.data_off + idx * psz, buf, (uint16_t)(psz * 2u));
+    const uint8_t *buf = dph_read_pair((uint16_t)idx, psz);
     int32_t a = dph_decode_field(buf, field);
     if (rem == 0u)
         return a;
@@ -398,11 +434,11 @@ static int32_t dph_sample_field(int32_t el_ms, uint8_t field)
         if (d > 180) d -= 360;
         else if (d < -180) d += 360;
     }
-    if (step > 16384u) {
-        rem >>= 2;
-        step >>= 2;
-    }
-    int32_t v = a + (d * (int32_t)rem) / (int32_t)step;
+    /* |b-a| and rem both fit in 16 bits. Keep all the milliseconds, even
+     * for long sample intervals, without a signed multiply overflow. */
+    uint32_t mag = (uint32_t)(d < 0 ? -d : d);
+    int32_t change = (int32_t)((mag * rem) / step);
+    int32_t v = a + (d < 0 ? -change : change);
     if (field == 4u) {
         if (v < 0) v += 360;
         else if (v >= 360) v -= 360;
@@ -417,26 +453,20 @@ static uint16_t dph_sample_az(int32_t el_ms)   { return (uint16_t)dph_sample_fie
 
 static int32_t dph_cur_off_hz(void)
 {
-    if (!hdr_valid || cur_entry.pts == 0)
-        return 0;
     if (phase == DPH_PHASE_PRE)
-        return dph_sample_off_hz(0);
+        return dph_sample_field(0, 0u);
     if (phase != DPH_PHASE_RUN && phase != DPH_PHASE_POST)
         return 0;
     return dph_sample_field(elapsed_ms, 0u);
 }
 
-/* RIT applies to RX only (Receiver Incremental Tuning):
- * Downlink = nominal + (doppler_off_hz + rit_hz) / 10;
- * Uplink stays nominal - round(doppler_off_hz / 10) via dph_cur_off_hz()
- * so fine-tuning downlink drift never pulls TX off the satellite uplink. */
+/* RIT is receiver-only. The TX calculation uses the untrimmed table sample. */
 static uint32_t dph_rx_freq_at(int32_t el_ms)
 {
     if (!hdr_valid || cur_entry.pts == 0)
         return cur_entry.freq10;
-    int32_t off_hz = ((el_ms <= 0) ? dph_sample_off_hz(0) : dph_sample_field(el_ms, 0u))
-                     + (int32_t)rit_hz;
-    return (uint32_t)((int32_t)cur_entry.freq10 + (off_hz / 10));
+    int32_t off_hz = dph_sample_field(el_ms, 0u) + (int32_t)rit_hz;
+    return cur_entry.freq10 + (off_hz + (off_hz < 0 ? -5 : 5)) / 10;
 }
 
 static uint32_t dph_ymd_to_days(uint32_t yr, uint32_t mo, uint32_t dy)
@@ -493,7 +523,7 @@ static uint8_t dph_find_next_pass(void)
             continue;
         uint16_t dur_s = (e.dur_s > DPH_DUR_S_MAX) ? DPH_DUR_S_MAX : e.dur_s;
         int32_t left = dph_entry_aos_left_sec(&e);
-        if (left <= 0 && left >= -(int32_t)dur_s)
+        if (left <= 0 && left > -(int32_t)dur_s)
             return i;
         if (left > 0 && left < best_left) {
             best_left = left;
@@ -558,6 +588,7 @@ uint8_t DPH_TableErase(uint32_t addr)
     }
 
     PY25Q16_SectorErase(addr);
+    dph_invalidate_samples();
     return 0u;
 }
 
@@ -567,6 +598,7 @@ uint8_t DPH_TableWrite(uint32_t addr, const uint8_t *pBuffer, uint16_t len)
         return 1u;
 
     PY25Q16_WriteBuffer(addr, pBuffer, len, false);
+    dph_invalidate_samples();
 
     /* Verify readback */
     uint8_t chk[64];
@@ -660,6 +692,26 @@ int32_t DPH_PpmGet(void)
 
 /* ---- Lifecycle & State Machine ------------------------------------------ */
 
+/* SysTick keeps running on the main screen and through foreground stalls.
+ * Unsigned differences also work across the 32-bit counter wrap. Keep the
+ * wall clock separate from RUN so re-setting the clock cannot move a pass. */
+static uint32_t dph_sync_clock(void)
+{
+    uint32_t now = SCHEDULER_GetTick10ms();
+    uint32_t delta = now - uptime_10ms;
+    uptime_10ms = now;
+    if (clk_sub_10ms >= 100u) {
+        uint32_t secs = clk_sub_10ms / 100u;
+        clk_tick_10ms += secs * 100u;
+        clk_sec += secs;
+        if (clk_sec >= 86400u) {
+            clk_days += clk_sec / 86400u;
+            clk_sec %= 86400u;
+        }
+    }
+    return delta;
+}
+
 void DOPPLER_Start(void)
 {
     active = true;
@@ -675,6 +727,7 @@ void DOPPLER_Start(void)
     auto_skip_idx = 0xFFu;
     rit_hz = 0;
     tx_locked = false;
+    dph.rx_pending = false;
     /* Bug 5: a carrier left over from the previous visit leaves ptt_down/so50_tx set,
        so side1 only rewrites the sub-tone and the radio stays keyed. Drop it before
        dph_save_radio() so the saved channel is the clean RX state. */
@@ -696,6 +749,7 @@ void DOPPLER_Start(void)
     if (gRxVfo)
         gRxVfo->OUTPUT_POWER = OUTPUT_POWER_HIGH;
     DOPPLER_ReloadTable();
+    dph_sync_clock();    /* select against the current day before tuning */
     dph_select_next_pass();
     if (hdr_valid) {
         phase = ext_ctrl ? DPH_PHASE_EXT : DPH_PHASE_READY;
@@ -729,6 +783,53 @@ uint8_t DPH_PhaseGet(void)
 
 /* ---- Keys & Unified TX Admission Gate ----------------------------------- */
 
+/* Zero means the normal radio path owns this transmission. Compute the
+ * proposed frequency without changing the channel or touching the chip. */
+uint32_t DOPPLER_TxFrequency(void)
+{
+    return (ptt_down || so50_tx) ? DPH_Tx10WithOff(dph_cur_off_hz()) : 0u;
+}
+
+/* Called after all RADIO_PrepareTX checks, before PA enable. */
+void DOPPLER_ApplyTx(uint32_t tx_f)
+{
+    uint16_t active_tone10 = cur_tone10;
+    if (so50_tx && !active_tone10)
+        active_tone10 = 670u;
+
+    FREQ_Config_t *tx = gTxVfo->pTX;
+    tx->Code = 0;
+    if (active_tone10 > 0) {
+        tx->CodeType = CODE_TYPE_CONTINUOUS_TONE;
+        for (uint8_t i = 0; i < ARRAY_SIZE(CTCSS_Options); i++) {
+            if (CTCSS_Options[i] == active_tone10) {
+                tx->Code = i;
+                break;
+            }
+        }
+        BK4819_SetCTCSSFrequency(active_tone10);
+    } else {
+        tx->CodeType = CODE_TYPE_OFF;
+        BK4819_ExitSubAu();
+    }
+    tx->Frequency = tx_f;
+    RADIO_ConfigureSquelchAndOutputPower(gTxVfo);
+}
+
+/* Re-evaluate the phase when the radio actually returns to receive. */
+static void dph_resume_rx(void)
+{
+    dph.rx_pending = dph_tx_busy();
+    if (dph.rx_pending)
+        return;
+    uint32_t rx_f = (phase == DPH_PHASE_PRE || phase == DPH_PHASE_RUN || phase == DPH_PHASE_POST)
+                    ? dph_rx_freq_at(phase == DPH_PHASE_PRE ? 0 : elapsed_ms)
+                    : cur_entry.freq10;
+    dph_set_freq(rx_f);
+    if (sql_open)
+        dph_audio_open();
+}
+
 static void dph_handle_tx(bool pressed, bool is_so50)
 {
     if (pressed) {
@@ -738,67 +839,22 @@ static void dph_handle_tx(bool pressed, bool is_so50)
                 dph_audio_open();
             return;
         }
-        uint16_t active_tone10 = cur_tone10;
-        if (is_so50) {
+        if (is_so50)
             so50_tx = true;
-            if (active_tone10 == 0u) active_tone10 = 670u;
-        } else {
-            ptt_down = true;
-        }
-        if (gTxVfo) {
-            if (active_tone10 > 0u) {
-                gTxVfo->freq_config_TX.CodeType = CODE_TYPE_CONTINUOUS_TONE;
-                uint8_t code = 0;
-                for (uint8_t i = 0; i < 50u; i++) {
-                    if (CTCSS_Options[i] == active_tone10) {
-                        code = i;
-                        break;
-                    }
-                }
-                gTxVfo->freq_config_TX.Code = code;
-            } else {
-                gTxVfo->freq_config_TX.CodeType = CODE_TYPE_OFF;
-                gTxVfo->freq_config_TX.Code     = 0;
-            }
-        }
-        if (active_tone10 > 0)
-            BK4819_SetCTCSSFrequency(active_tone10);
         else
-            BK4819_ExitSubAu();
-        uint32_t tx_f = DPH_Tx10WithOff(dph_cur_off_hz());
-        if (tx_f == 0u) tx_f = cur_entry.up10;
-        if (gTxVfo) {
-            gTxVfo->freq_config_TX.Frequency = tx_f;
-            RADIO_ConfigureSquelchAndOutputPower(gTxVfo);
-        }
-        dph_set_freq(tx_f);
+            ptt_down = true;
         GENERIC_Key_PTT(true);
     } else {
-        uint32_t rx_f = (phase == DPH_PHASE_PRE || phase == DPH_PHASE_RUN || phase == DPH_PHASE_POST)
-                        ? dph_rx_freq_at(phase == DPH_PHASE_PRE ? 0 : elapsed_ms)
-                        : cur_entry.freq10;
-        if (is_so50) {
+        if (is_so50)
             so50_tx = false;
-            if (!ptt_down) {
-                GENERIC_Key_PTT(false);
-                gMonitor = false;
-                gRxTimerCountdown_500ms = 0;
-                last_freq = 0;
-                dph_set_freq(rx_f);
-                if (sql_open)
-                    dph_audio_open();
-            }
-        } else {
+        else
             ptt_down = false;
-            if (!so50_tx) {
-                GENERIC_Key_PTT(false);
-                gMonitor = false;
-                gRxTimerCountdown_500ms = 0;
-                last_freq = 0;
-                dph_set_freq(rx_f);
-                if (sql_open)
-                    dph_audio_open();
-            }
+        if (!ptt_down && !so50_tx) {
+            GENERIC_Key_PTT(false);
+            gMonitor = false;
+            gRxTimerCountdown_500ms = 0;
+            last_freq = 0;
+            dph_resume_rx();
         }
         gUpdateDisplay = true;
     }
@@ -880,6 +936,7 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
                     auto_skip_idx = 0xFFu;
                     phase = DPH_PHASE_RUN;
                     elapsed_ms = 0;
+                    step_ms_acc = 0;
                     auto_armed = false;
                     post_idle_10ms = 0;
                     dph_set_squelch(sql_force_open);
@@ -1112,19 +1169,22 @@ void DOPPLER_ProcessKeys(KEY_Code_t Key, bool bKeyPressed, bool bKeyHeld)
 
 void DOPPLER_Tick10ms(void)
 {
-    dph_set_squelch(sql_force_open && (phase == DPH_PHASE_PRE || phase == DPH_PHASE_RUN || phase == DPH_PHASE_POST));
-    uptime_10ms++;
-    if (++clk_sub_10ms >= 100u) {
-        clk_sub_10ms = 0;
-        clk_sec++;
-        if (clk_sec >= 86400u) {
-            clk_sec = 0;
-            clk_days++;
-        }
-        if ((clk_sec & 1u) == 0u &&
-            (phase == DPH_PHASE_PRE || phase == DPH_PHASE_RUN))
-            BACKLIGHT_TurnOn();
+    /* ProcessKey consumes gFlagPrepareTX before the next time slice. A
+     * refused request must not freeze RX until the operator lets go. */
+    if ((ptt_down || so50_tx) && !gFlagPrepareTX && gCurrentFunction != FUNCTION_TRANSMIT) {
+        ptt_down = so50_tx = false;
+        if (sql_open)
+            dph_audio_open();
+        gUpdateDisplay = true;
     }
+    if (dph.rx_pending && active && hdr_valid)
+        dph_resume_rx();
+    dph_set_squelch(sql_force_open && (phase == DPH_PHASE_PRE || phase == DPH_PHASE_RUN || phase == DPH_PHASE_POST));
+    uint32_t ticks = dph_sync_clock();
+    bool new_second = ticks > clk_sub_10ms;
+    if (new_second && (clk_sec & 1u) == 0u &&
+        (phase == DPH_PHASE_PRE || phase == DPH_PHASE_RUN))
+        BACKLIGHT_TurnOn();
 
     if (ext_ctrl && ext_hb_10ms > 0) {
         ext_hb_10ms--;
@@ -1137,18 +1197,18 @@ void DOPPLER_Tick10ms(void)
         return;
 
     if (rssi_settle_10ms > 0u) {
-        rssi_settle_10ms--;
+        rssi_settle_10ms = ticks < rssi_settle_10ms ? rssi_settle_10ms - ticks : 0u;
         if (rssi_settle_10ms == 0u && !cal_mode && !info_mode)
             gUpdateDisplay = true;
     }
 
-    if ((uptime_10ms % 20u) == 0u && !cal_mode && !info_mode)
+    if ((uptime_10ms % 20u) < ticks && !cal_mode && !info_mode)
         gUpdateDisplay = true;
 
     if ((phase == DPH_PHASE_PRE && auto_armed) || (phase == DPH_PHASE_READY && cur_idx != auto_skip_idx)) {
         if (clock_set && !ext_ctrl) {
             int32_t left = dph_aos_left_sec();
-            if (left <= 0 && left >= -(int32_t)cur_entry.dur_s) {
+            if (left <= 0 && left > -(int32_t)cur_entry.dur_s) {
                 /* Bug 3: an open sub page (clock entry / calibrate / info) used to hold
                    the whole countdown suspended, so the pass never started. The countdown
                    now keeps running and the sub page is closed when the pass really starts. */
@@ -1157,46 +1217,52 @@ void DOPPLER_Tick10ms(void)
                 info_mode = false;
                 auto_armed = false;
                 phase = DPH_PHASE_RUN;
-                elapsed_ms = (-left) * 1000;
+                elapsed_ms = (-left) * 1000 + (int32_t)clk_sub_10ms * 10;
+                step_ms_acc = 0;
+                ticks = 0;   /* already positioned at this tick, including any delay */
                 post_idle_10ms = 0;
                 last_freq = 0;
                 dph_set_squelch(sql_force_open);
                 dph_tune_safe(dph_rx_freq_at(elapsed_ms));
                 dph_beep(BEEP_500HZ_60MS_DOUBLE_BEEP_OPTIONAL);
                 gUpdateDisplay = true;
-            } else if (left < -(int32_t)cur_entry.dur_s) {
+            } else if (left <= -(int32_t)cur_entry.dur_s) {
                 /* Bug 3: the AOS window is already gone (clock jumped, page was armed for
                    an earlier pass). Drop the arm instead of staying armed forever. */
                 auto_armed = false;
-            } else if (clk_sub_10ms == 0u && phase == DPH_PHASE_PRE && left <= 3) {
+            } else if (new_second && phase == DPH_PHASE_PRE && left <= 3) {
                 dph_beep(BEEP_1KHZ_60MS_OPTIONAL);
             }
         }
     }
 
+    /* One update at the current position, never replay missed PLL writes.
+     * Larger gaps necessarily exhaust both the pass and the 5 min listener. */
+    if (ticks > (DPH_DUR_S_MAX + 300u) * 100u)
+        ticks = (DPH_DUR_S_MAX + 300u) * 100u;
     if (phase == DPH_PHASE_RUN) {
-        elapsed_ms += 10;
-        step_ms_acc += 10;
-        tune_idle_ms += 10u;
+        int32_t ms = (int32_t)ticks * 10;
+        elapsed_ms += ms;
+        step_ms_acc += ms;
+        tune_idle_ms += (uint32_t)ms;
         int32_t total_ms = (int32_t)cur_entry.dur_s * 1000;
         if (total_ms > 0 && elapsed_ms >= total_ms) {
+            post_idle_10ms = (uint32_t)(elapsed_ms - total_ms) / 10u;
             elapsed_ms = total_ms - 1;
             phase = DPH_PHASE_POST;
-            post_idle_10ms = 0;
             dph_tune_safe(dph_rx_freq_at(elapsed_ms));
             dph_beep(BEEP_1KHZ_60MS_OPTIONAL);
             gUpdateDisplay = true;
         } else if (step_ms_acc >= 200) {
-            step_ms_acc = 0;
+            step_ms_acc %= 200;
             dph_tune_periodic(dph_rx_freq_at(elapsed_ms));
             gUpdateDisplay = true;
         }
     } else if (phase == DPH_PHASE_POST) {
-        post_idle_10ms++;
-        if (post_idle_10ms >= 30000u) { /* 5 minutes */
-            dph_enter_ready(true);
-        }
+        post_idle_10ms += ticks;
     }
+    if (phase == DPH_PHASE_POST && post_idle_10ms >= 30000u)
+        dph_enter_ready(true);
 }
 
 /* ---- External Control & UART Protocol (proto 7) ------------------------- */
@@ -1312,7 +1378,7 @@ bool DOPPLER_SetClock(uint32_t days, uint32_t local_sec)
 {
     clk_days     = days;
     clk_sec      = local_sec % 86400u;
-    clk_sub_10ms = 0;
+    clk_tick_10ms = SCHEDULER_GetTick10ms();
     clock_set    = true;
     return true;
 }
@@ -1323,9 +1389,31 @@ bool DOPPLER_SetClock(uint32_t days, uint32_t local_sec)
 
 static uint32_t DPH_Tx10WithOff(int32_t off_hz)
 {
-    if (cur_entry.up10 == 0u) return 0u;
-    int32_t d10 = (off_hz >= 0) ? (off_hz + 5) / 10 : (off_hz - 5) / 10;
-    return (uint32_t)((int32_t)cur_entry.up10 - d10);
+    const uint32_t up = cur_entry.up10;
+    const uint32_t down = cur_entry.freq10;
+    if (!up || !off_hz || !down)
+        return up;
+
+    /* v5/v6 store a downlink shift in Hz. Reverse the fractional shift
+     * on TX and round once to the synthesizer's 10 Hz grid. Even an
+     * ordinary V/U pass overflows a 32-bit product. */
+    const uint32_t mag = (uint32_t)(off_hz < 0 ? -off_hz : off_hz);
+    /* Multiply the fractional part of up / down one bit at a time.
+     * rem < down at each iteration, so rem * 2 + frac < 3e9 and
+     * needs at most two subtractions. No division in the loop, no
+     * 64-bit runtime. Dropping sub-Hz residue preserves 10 Hz rounding. */
+    const uint32_t whole = up / down, frac = up % down;
+    uint32_t hz = 0, rem = 0;
+    for (uint32_t bit = 0x8000u; bit; bit >>= 1) {
+        rem = 2u * rem + ((mag & bit) ? frac : 0u);
+        hz *= 2u;
+        while (rem >= down) {
+            rem -= down;
+            ++hz;
+        }
+    }
+    const int32_t d10 = (int32_t)((mag * whole + hz + 5u) / 10u);
+    return cur_entry.up10 - (off_hz < 0 ? -d10 : d10);
 }
 
 static uint8_t DPH_ProgressPct(void)
@@ -1531,7 +1619,7 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
             case 'I': src = "------"; break;
             case 'J': src = "DPH"; break;
             case 'K':
-                if (clk_sec > 0u) {
+                if (clock_set) {
                     dph_fmt_hhmm(tmp, clk_sec);
                     sprintf(tmp + 5, ":%02u", (unsigned)(clk_sec % 60u));
                 } else {
@@ -1565,17 +1653,22 @@ static void DPH_Expand(const char *fmt, char *out, size_t sz)
             case 'W':
                 if (!hdr_valid || cur_entry.pts == 0u) {
                     src = "0.0K";
-                } else {
-                    int32_t o0 = dph_sample_off_hz(0u);
-                    int32_t om = dph_sample_off_hz((uint16_t)(cur_entry.pts / 2u));
-                    int32_t o1 = dph_sample_off_hz((uint16_t)(cur_entry.pts - 1u));
+                    break;
+                }
+                if (!sample_cache.swing_plus_one) {
+                    uint8_t psz = dph_pt_size();
+                    /* Read the first point last to keep PRE's pair warm. */
+                    int32_t o1 = dph_decode_field(dph_read_pair(cur_entry.pts - 1u, psz), 0);
+                    int32_t om = dph_decode_field(dph_read_pair(cur_entry.pts / 2u, psz), 0);
+                    int32_t o0 = dph_decode_field(dph_read_pair(0, psz), 0);
                     int32_t lo = o0, hi = o0;
                     if (om < lo) lo = om;
                     if (om > hi) hi = om;
                     if (o1 < lo) lo = o1;
                     if (o1 > hi) hi = o1;
-                    dph_fmt_f1(tmp, "%u.%uK", (uint32_t)(hi - lo + 50) / 100u);
+                    sample_cache.swing_plus_one = (uint16_t)((hi - lo + 50) / 100 + 1);
                 }
+                dph_fmt_f1(tmp, "%u.%uK", sample_cache.swing_plus_one - 1u);
                 break;
             case 'X': uval = (uint32_t)cal_ppm; ufmt = "%d"; goto do_u;
             default:  src = "-"; break;
@@ -1707,7 +1800,7 @@ static void DPH_DrawCal(void)
 
 static void DPH_DrawInfo(void)
 {
-    UI_PrintStringSmallBold("SimpleDoppler", 0, 127, 0);
+    UI_PrintStringSmallBold(DPH_FW_NAME, 0, 127, 0);
     DPH_InvertTopBar();
     UI_PrintStringSmallNormal("Dev: BG0FPJ", 0, 127, 2);
     UI_PrintStringSmallNormal("Base: F4HWN v7", 0, 127, 3);

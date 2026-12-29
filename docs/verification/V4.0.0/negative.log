@@ -1,0 +1,30 @@
+CTRL 1   红（场景拒绝）  [ FAIL ] 交还控制权没有下发标称频点的 RX_FREQ（Bug 1）
+CTRL 2   红（场景拒绝）  [ FAIL ] 回就绪页芯片回到表项标称频点  (芯片 = 14579706，应为 14580000)
+CTRL 3   红（场景拒绝）  [ FAIL ] 页内确实把功率顶到了 HIGH
+CTRL 4   弃用（不参与判定）
+CTRL 5   弃用（不参与判定）
+CTRL 6   红（场景拒绝）  [ FAIL ] 准入失败时的松手没有调 GENERIC_Key_PTT(false)（E1：载波没人关）
+CTRL 7   弃用（不参与判定）
+CTRL 8   红（场景拒绝）  [ FAIL ] 纯接收条目上 $Z 那格是空的（E2：整条被 DrawPage 藏掉了）
+CTRL 9   红（场景拒绝）  [ FAIL ] 按一下 ▲ 直接跳进了尾音页（E5：(uint32_t)el 把越界值钳到了末样�
+CTRL 10  红（静态守卫成立）
+CTRL 11  红（静态守卫成立）
+CTRL 12  红（场景拒绝）  [ FAIL ] 就绪页按 PTT 起不了载波（交接-31：READY 不许发射）
+CTRL 13  红（场景拒绝）  [ FAIL ] 跟踪页一进来就印出步进（E9：常驻，不再 3 秒闪现）
+CTRL 14  弃用（不参与判定）
+CTRL 15  红（场景拒绝）  [ FAIL ] 钳到 0 之后停在首样点上（不是末样点）  (芯片 = 14579682，应为 145
+CTRL 16  红（场景拒绝）  [ FAIL ] CAL 记录 CRC 正确 → 被接受（ppm = 42）
+CTRL 17  红（场景拒绝）  [ FAIL ] CTCSS 74.4(744) 在 PA 打开之前落地（TONE-KEYUP：key-up 前预写亚音）
+CTRL 18  弃用（不参与判定）
+CTRL 19  红（场景拒绝）  [ FAIL ] 武装被拒时有双响（不能静默吞掉这次长按）
+CTRL 20  红（场景拒绝）  [ FAIL ] 手机接管时不得谎报武装（bit3）
+CTRL 21  红（场景拒绝）  [ FAIL ] 表值 885 第 1 下：$Z = T67.0
+CTRL 22  红（场景拒绝）  [ FAIL ] pts=0xFFFF → 整表按空表处理（phase=EMPTY）
+CTRL 23  红（场景拒绝）  [ FAIL ] KEY_6 第 1 下：HIGH → MID
+CTRL 24  红（场景拒绝）  [ FAIL ] 退页后置位 gFlagReconfigureVfos 通知主循环恢复原信道寄存器
+CTRL 25  红（场景拒绝）  [ FAIL ] 次日过境在今日同钟点不得误触发自动开跑（CTRL 25）
+CTRL 26  红（场景拒绝）  [ FAIL ] s23 电台拒发后保留原发射频率和亚音配置
+CTRL 27  红（场景拒绝）  [ FAIL ] s23 尾音延时内不抢写接收频率或开扬声器
+
+阳性对照：红 20 + 静态红 2，弃用 5，失败 0
+RESULT: OK —— 每一条活的守卫都红过
